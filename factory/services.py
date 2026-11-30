@@ -2792,8 +2792,11 @@ def daily_summary(day: str | None = None, path: str | None = None) -> dict:
     day = day or today_iso()
     c = get_conn(path)
     try:
-        r1 = c.execute("SELECT COUNT(*) n, COALESCE(SUM(net),0) w FROM reels WHERE date(created_at)=?",
-                       (day,)).fetchone()
+        r1 = c.execute(
+            "SELECT COUNT(*) n, COALESCE(SUM(r.net),0) w FROM cartons ct"
+            " JOIN carton_items ci ON ci.carton_id=ct.id"
+            " JOIN reels r ON r.id=ci.reel_id WHERE date(ct.packed_at)=?",
+            (day,)).fetchone()
         r2 = c.execute("SELECT COUNT(*) n, COALESCE(SUM(total_net),0) w FROM cartons WHERE date(packed_at)=?",
                        (day,)).fetchone()
         r3 = c.execute("SELECT COUNT(*) n FROM cartons WHERE status='Ready'").fetchone()

@@ -418,7 +418,7 @@ class SummaryPage(QWidget):
         self.cards["packed_wt"].setText(f"{s['packed_wt']:.3f}")
         self.cards["dispatched_wt"].setText(f"{s['dispatched_wt']:.3f}")
         self.detail.setText(
-            f"Day: {s['day']}  |  Reel net today: {s['reel_net']:.3f} Kg")
+            f"Day: {s['day']}  |  Packed reel net today: {s['reel_net']:.3f} Kg")
         try:
             from factory import sync as _SYNC
             _ls = _SYNC.last_sync()

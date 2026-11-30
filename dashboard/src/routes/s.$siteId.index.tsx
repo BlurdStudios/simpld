@@ -30,6 +30,8 @@ function SiteOverviewRoute() {
 function OverviewContent({ snap, mock }: { snap: SiteSnapshot; mock: boolean }) {
   const dayKeys = Object.keys(snap.days).sort();
   const latest = dayKeys.length ? snap.days[dayKeys[dayKeys.length - 1]] : null;
+  const todayKey = new Date().toLocaleDateString("sv-SE");
+  const today = snap.days[todayKey];
   const inProgress = snap.orders.filter((o) => o.status !== "complete").length;
 
   return (
@@ -38,15 +40,15 @@ function OverviewContent({ snap, mock }: { snap: SiteSnapshot; mock: boolean }) 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Stat
           icon={PackageIcon}
-          label="Reels today"
-          value={latest ? String(latest.totals.reel_count) : "—"}
-          sub={latest ? `${latest.totals.reel_net_kg.toFixed(1)} kg net` : undefined}
+          label="Reels recorded today"
+          value={today ? String(today.totals.reel_count) : "—"}
+          sub={today ? `${today.totals.reel_net_kg.toFixed(1)} kg net` : "No report synced for today"}
         />
         <Stat
           icon={BoxesIcon}
-          label="Boxes today"
-          value={latest ? String(latest.totals.box_count) : "—"}
-          sub={latest ? `${latest.totals.box_gross_kg.toFixed(1)} kg gross` : undefined}
+          label="Boxes packed today"
+          value={today ? String(today.totals.box_count) : "—"}
+          sub={today ? `${today.totals.box_gross_kg.toFixed(1)} kg gross` : "No report synced for today"}
         />
         <Stat
           icon={Chart01Icon}

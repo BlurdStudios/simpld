@@ -68,6 +68,24 @@ def _canon(obj) -> str:
 # local services (real temp DB + real auth)
 # --------------------------------------------------------------------------
 
+def test_daily_summary_counts_reels_by_box_packing_day():
+    p = fresh_db("admin", prefix="simpld-dayrpt-")
+    ids = _seed(p)
+    with get_conn(p) as c:
+        c.execute("UPDATE cartons SET packed_at=?, dispatched_at=?, status='Dispatched' WHERE id=?",
+                  (DAY2 + " 10:00:00", EMPTY + " 10:00:00", ids["ct1"]["id"]))
+        c.execute("UPDATE reels SET status='dispatched' WHERE id IN (?,?)",
+                  (ids["r1"]["id"], ids["r2"]["id"]))
+
+    assert S.daily_summary(DAY1, p)["reels_packed"] == 0
+    packed = S.daily_summary(DAY2, p)
+    assert packed["reels_packed"] == 2
+    assert packed["reel_net"] == pytest.approx(21.320)
+    assert packed["cartons_packed"] == 2
+    assert packed["dispatched"] == 0
+    assert S.daily_summary(EMPTY, p)["dispatched"] == 1
+
+
 def test_day_filter_isolates():
     p = fresh_db("admin", prefix="simpld-dayrpt-")
     ids = _seed(p)
