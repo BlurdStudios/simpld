@@ -698,6 +698,13 @@ def _h_ready_stock_summary(args: dict, actor: dict, dbp: str) -> dict:
     return _svc.ready_stock_summary(dbp)
 
 
+@_op("inventory_snapshot", "stock.read", ())
+def _h_inventory_snapshot(args: dict, actor: dict, dbp: str) -> dict:
+    _need(args, "inventory_snapshot", frozenset())
+    from . import inventory
+    return inventory.snapshot(dbp)
+
+
 @_op("find_carton", "stock.read", ("scan_text",))
 def _h_find_carton(args: dict, actor: dict, dbp: str) -> dict | None:
     _need(args, "find_carton", frozenset({"scan_text"}))

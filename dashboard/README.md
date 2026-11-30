@@ -17,7 +17,7 @@ npm install
 npm run dev        # SPA on http://localhost:5173 (mock data fallback, no backend needed)
 npm run dev:worker # full stack incl. API (needs wrangler login + D1/KV/R2 ids)
 npm run build      # tsc + vite build -> ./dist
-npm run smoke      # node --test suite: login, RBAC, issuance, keys, releases (11 checks)
+npm run smoke      # node --test suite: login, RBAC, licence issuance, sync, releases
 npm run deploy     # wrangler deploy (set D1/KV/R2 ids + secrets first)
 ```
 
@@ -28,6 +28,7 @@ npm run deploy     # wrangler deploy (set D1/KV/R2 ids + secrets first)
 2. Secrets (never commit):
    ```bash
    wrangler secret put LICENSE_PRIVKEY_B64  # base64 raw 32B Ed25519 vendor key
+   openssl rand -hex 32 | wrangler secret put PUSH_TOKEN_SECRET
    wrangler secret put ADMIN_SEED_TOKEN     # long random string, one-time bootstrap
    wrangler secret put SITE_KEYS            # legacy fallback map (prefer api_keys table)
    ```
@@ -40,25 +41,27 @@ npm run deploy     # wrangler deploy (set D1/KV/R2 ids + secrets first)
      -d '{"token":"<ADMIN_SEED_TOKEN>","email":"admin@example.com","password":"<long-random>"}'
    ```
    Further accounts are vendor-provisioned in the Admin panel (no self-signup).
-4. Factory side (`factory/sync.py`, Phase 3 step 1): POST `day_report` to
-   `/api/push-day` and orders/stock to `/api/push-orders` with the site key
-   header. Optionally attach `reporter`/`stations` (SYNC_CONTRACT.md v2).
+4. Install a portal-issued licence on the factory PC. Sync now exchanges the
+   licence for a site-bound push token and uses it to send reports and orders.
+   Existing factories can continue to use a legacy site key.
 
 ## Routes
 
 - `/` — site picker / landing.
 - `/s/<site_id>` — read-only viewer: yesterday + today production, orders
-  loaded/target, stock counts. Key-scoped (key must match the site, else 403)
-  or portal session (client: own site; admin: any).
+  loaded/target, stock counts. A portal session grants access to the client’s
+  site or to any site for a vendor admin.
 - `/login` — vendor-provisioned account login (no self-registration).
 - `/licence` — issue a signed `.lic` for a Machine ID; download the file or copy
   the key text (same bytes — paste or import on the packager).
 - `/download` — installer list with SHA-256 (login required, R2-backed).
 - `/admin` — vendor_admin only: users, API keys (show-once), sites + freeze,
   licences log, release upload.
-- `POST /api/push-day`, `POST /api/push-orders` — push endpoints (handlers in
-  `src/routes/api/`, served by `src/worker.ts`). Keys resolve from the D1
-  `api_keys` table first, `SITE_KEYS` env map fallback.
+- `POST /api/auth/push-token` exchanges a signed licence for a factory token
+  valid for up to one hour. The exchange returns 503 when the signing secret
+  or D1 binding is missing.
+- `POST /api/push-day`, `POST /api/push-orders`, `POST /api/licence-heartbeat`
+  and `POST /api/trial-request` accept the factory token or a legacy site key.
 
 ## Contract
 

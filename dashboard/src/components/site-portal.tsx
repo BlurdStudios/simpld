@@ -386,7 +386,8 @@ export function StockCards({ stock }: { stock: StockCounts }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <Stat icon={PackageIcon} label="Raw rolls" value={String(stock.raw_rolls)} sub="unpacked stock" />
-      <Stat icon={BoxesIcon} label="Packed cartons" value={String(stock.packed_cartons)} sub="ready to dispatch" />
+      <Stat icon={BoxesIcon} label="Ready cartons" value={String(stock.packed_cartons)}
+        sub={stock.ready_stock_kg === undefined ? "ready to dispatch" : `${stock.ready_stock_kg.toLocaleString(undefined, { maximumFractionDigits: 3 })} kg net`} />
       <Stat icon={DeliveryTruck01Icon} label="Dispatched cartons" value={String(stock.dispatched_cartons)} sub="already shipped" />
     </div>
   );

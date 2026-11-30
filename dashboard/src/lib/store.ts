@@ -3,12 +3,13 @@
 // (DELETE FROM day_reports WHERE day < date('now','-2 years') keeping summaries).
 // Until then the in-memory fallback holds only the latest pushes per process.
 
-import type { DayReport, OrderProgress, SiteSnapshot, StockCounts } from "./contract";
+import type { DayReport, InventorySnapshot, OrderProgress, SiteSnapshot, StockCounts } from "./contract";
 import type { AccountsStore } from "./db";
 
 export interface PushStore {
   saveDay(site_id: string, report: DayReport): Promise<void>;
-  saveOrders(site_id: string, orders: OrderProgress[], stock: StockCounts): Promise<void>;
+  saveOrders(site_id: string, orders: OrderProgress[], stock: StockCounts,
+    inventory?: InventorySnapshot, days?: DayReport[]): Promise<void>;
   loadSite(site_id: string): Promise<SiteSnapshot | null>;
 }
 
@@ -28,8 +29,8 @@ export function memoryStore(): PushStore {
       cur.pushed_at = new Date().toISOString();
       mem.set(site_id, cur);
     },
-    async saveOrders(site_id, orders, stock) {
-      const cur = mem.get(site_id) ?? {
+    async saveOrders(site_id, orders, stock, inventory, days) {
+      const cur: SiteSnapshot = mem.get(site_id) ?? {
         site_id,
         pushed_at: new Date().toISOString(),
         days: {},
@@ -38,6 +39,8 @@ export function memoryStore(): PushStore {
       };
       cur.orders = orders;
       cur.stock_counts = stock;
+      for (const day of days ?? []) cur.days[day.day] = day;
+      if (inventory !== undefined) cur.inventory = inventory;
       cur.pushed_at = new Date().toISOString();
       mem.set(site_id, cur);
     },
@@ -72,7 +75,7 @@ export function kvStore(kv: KVLike): PushStore {
       cur.pushed_at = new Date().toISOString();
       await save(cur);
     },
-    async saveOrders(site_id, orders, stock) {
+    async saveOrders(site_id, orders, stock, inventory, days) {
       const cur = (await load(site_id)) ?? {
         site_id,
         pushed_at: new Date().toISOString(),
@@ -82,10 +85,17 @@ export function kvStore(kv: KVLike): PushStore {
       };
       cur.orders = orders;
       cur.stock_counts = stock;
+      for (const day of days ?? []) cur.days[day.day] = day;
       cur.pushed_at = new Date().toISOString();
       await save(cur);
+      // A separate key keeps day and legacy order writes from overwriting inventory.
+      if (inventory !== undefined) await kv.put(`inventory:${site_id}`, JSON.stringify(inventory));
     },
-    loadSite: load,
+    async loadSite(site_id) {
+      const [site, inventory] = await Promise.all([load(site_id), kv.get(`inventory:${site_id}`)]);
+      if (site && inventory !== null) site.inventory = JSON.parse(inventory) as InventorySnapshot;
+      return site;
+    },
   };
 }
 

@@ -211,6 +211,7 @@ QProgressBar[accent="info"]::chunk { background: #1D4ED8; }
 QScrollArea { border: none; background: transparent; }
 QScrollArea > QWidget > QWidget { background: transparent; }
 /* ---- segmented tabs (tabs.list: muted track, white selected panel tab) ---- */
+QWidget#readyStockPage, QTabWidget#readyStockTabs::pane { background: #FAFAFA; border: none; }
 QTabBar { background: #F4F4F5; border: 1px solid #E4E4E7; border-radius: 8px; padding: 3px; }
 QTabBar::tab { background: transparent; color: #52525B; padding: 7px 12px; margin: 1px; border: 1px solid transparent; border-radius: 6px; font-size: 13px; }
 QTabBar::tab:selected { background: white; color: #18181B; border: 1px solid #D4D4D8; font-weight: 700; }

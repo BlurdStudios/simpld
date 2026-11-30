@@ -58,6 +58,27 @@ _DB_DEFAULT = _FROZEN_DEFAULT_DB if _is_frozen() else DEFAULT_DB
 DB_PATH = os.environ.get("SIMPLD_DB", os.environ.get("REELPACK_DB", _DB_DEFAULT))
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS raw_materials (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL COLLATE NOCASE,
+    unit TEXT NOT NULL,
+    balance_milli INTEGER NOT NULL CHECK (balance_milli BETWEEN 0 AND 999999999999),
+    archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS raw_materials_active_name
+    ON raw_materials(name) WHERE archived = 0;
+CREATE TABLE IF NOT EXISTS raw_material_movements (
+    id INTEGER PRIMARY KEY,
+    material_id INTEGER NOT NULL REFERENCES raw_materials(id),
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('added', 'edited', 'received', 'used', 'adjusted', 'archived')),
+    delta_milli INTEGER NOT NULL,
+    balance_milli INTEGER NOT NULL CHECK (balance_milli BETWEEN 0 AND 999999999999),
+    actor TEXT NOT NULL,
+    at TEXT NOT NULL
+);
+
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS products (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

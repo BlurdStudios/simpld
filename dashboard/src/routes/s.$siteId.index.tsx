@@ -59,7 +59,9 @@ function OverviewContent({ snap, mock }: { snap: SiteSnapshot; mock: boolean }) 
           label="Ready stock"
           value={snap.stock_counts ? String(snap.stock_counts.packed_cartons) : "—"}
           sub={
-            snap.stock_counts
+            snap.stock_counts?.ready_stock_kg !== undefined
+              ? `${snap.stock_counts.ready_stock_kg.toLocaleString(undefined, { maximumFractionDigits: 3 })} kg net`
+              : snap.stock_counts
               ? `${snap.stock_counts.raw_rolls} raw rolls · ${snap.stock_counts.dispatched_cartons} dispatched`
               : undefined
           }

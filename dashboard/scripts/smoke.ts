@@ -797,6 +797,98 @@ test("onboarding: viewer is session-only; clients isolated", async () => {
   assert.equal(r.status, 200);
 });
 
+test("inventory: KV snapshot retries, legacy pushes, validation and site isolation", async () => {
+  const baseEnv = testEnv();
+  const values = new Map<string, string>();
+  const env = {
+    ...baseEnv,
+    PUSHES: {
+      async get(key: string) { return values.get(key) ?? null; },
+      async put(key: string, value: string) { values.set(key, value); },
+    },
+    SITE_KEYS: JSON.stringify({ "inventory-a": "inventory-key" }),
+  };
+  await initSchema(env.DB as D1Like);
+  const accounts = accountsForEnv(env);
+  const a = await accounts.createUser("buyer@inventory-a.test", "password1", "client", "inventory-a");
+  const b = await accounts.createUser("buyer@inventory-b.test", "password1", "client", "inventory-b");
+  const cookieA = `simpld_session=${(await accounts.createSession(a.id)).token}`;
+  const cookieB = `simpld_session=${(await accounts.createSession(b.id)).token}`;
+  const post = (path: string, body: unknown) => worker.fetch(req(path, {
+    method: "POST",
+    headers: { Authorization: "Bearer inventory-key" },
+    body: JSON.stringify(body),
+  }), env);
+  const view = (cookie?: string) => worker.fetch(req("/api/s/inventory-a", { cookie }), env);
+  const orders = {
+    site_id: "inventory-a", orders: [],
+    stock_counts: { raw_rolls: 0, packed_cartons: 0, dispatched_cartons: 0 },
+  };
+  const material = { id: 1, name: "Resin", unit: "kg", quantity: 1.125 };
+  const movement = {
+    id: 2, material_id: 1, name: "Resin", unit: "kg", action: "used",
+    delta: -0.375, balance: 1.125, actor: "Factory Admin", at: "2026-11-20T12:34:56Z",
+  };
+  const inventory = { materials: [material], movements: [movement] };
+
+  const legacy = await post("/api/push-orders", orders);
+  assert.equal(legacy.status, 200);
+  assert.equal((await legacy.json()).inventory_saved, undefined);
+  assert.equal((await (await view(cookieA)).json()).inventory, undefined);
+  assert.equal((await post("/api/push-orders", { ...orders, site_id: "inventory-b", inventory })).status, 403);
+  const stock_counts = {
+    ...orders.stock_counts, packed_cartons: 7, ready_stock_kg: 88.249,
+    products: [{ name: "FDS", boxes: 7, weight_kg: 88.249 }],
+  };
+  assert.equal((await post("/api/push-orders", { ...orders, stock_counts })).status, 200);
+  assert.deepEqual((await (await view(cookieA)).json()).stock_counts, stock_counts);
+  const day_reports = [dayBody(orders.site_id).day_report, {
+    ...dayBody(orders.site_id).day_report, day: "2026-11-17",
+  }];
+  const full = await post("/api/push-orders", { ...orders, stock_counts, inventory, day_reports });
+  assert.equal(full.status, 200);
+  assert.equal((await full.json()).production_days_saved, 2);
+  assert.deepEqual(
+    Object.keys((await (await view(cookieA)).json()).days).sort(),
+    day_reports.map((report) => report.day).sort(),
+  );
+  assert.equal((await post("/api/push-orders", {
+    ...orders, day_reports: [day_reports[0], day_reports[0]],
+  })).status, 400);
+  assert.equal((await post("/api/push-orders", {
+    ...orders, stock_counts: { ...stock_counts, ready_stock_kg: -1 },
+  })).status, 400);
+  for (const attempt of [1, 2]) {
+    const pushed = await post("/api/push-orders", { ...orders, inventory });
+    assert.equal(pushed.status, 200, `attempt ${attempt}`);
+    assert.equal((await pushed.json()).inventory_saved, true);
+  }
+  assert.deepEqual(await Promise.all([
+    post("/api/push-day", dayBody(orders.site_id)),
+    post("/api/push-orders", orders),
+  ]).then((responses) => responses.map((r) => r.status)), [200, 200]);
+
+  for (const invalid of [
+    null,
+    { ...inventory, materials: [null] },
+    { ...inventory, materials: [{ ...material, quantity: 1.1234 }] },
+    { ...inventory, materials: [{ ...material, quantity: -0.001 }] },
+    { ...inventory, movements: [{ ...movement, action: "unknown" }] },
+    { ...inventory, movements: [{ ...movement, at: "2026-02-31T12:34:56Z" }] },
+    { ...inventory, movements: [movement, movement] },
+  ]) {
+    assert.equal((await post("/api/push-orders", { ...orders, inventory: invalid })).status, 400);
+  }
+  assert.equal((await view()).status, 401);
+  assert.equal((await view(cookieB)).status, 403);
+  assert.deepEqual((await (await view(cookieA)).json()).inventory, inventory);
+
+  const archived = { ...movement, id: 3, action: "archived", delta: -1.125, balance: 0 };
+  const next = { materials: [], movements: [archived, movement] };
+  assert.equal((await post("/api/push-orders", { ...orders, inventory: next })).status, 200);
+  assert.deepEqual((await (await view(cookieA)).json()).inventory, next);
+});
+
 test("onboarding: first issue requires a contact email; duplicates 409 with no silent licence", async () => {
   const { env, accounts, adminCookie } = await onboardEnv();
   const rawIssue = (body: unknown) =>

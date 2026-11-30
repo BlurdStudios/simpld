@@ -1,4 +1,4 @@
-# SYNC_CONTRACT v2 — factory → dashboard push contract + vendor portal
+# SYNC_CONTRACT v3 — factory → dashboard push contract + vendor portal
 
 > Versioned contract. Cloud (`dashboard/`) and factory (`factory/sync.py`) must agree
 > on these shapes. Bump the version and update both sides together.
@@ -9,9 +9,12 @@
 
 | Method | Path | Body | Auth |
 |---|---|---|---|
-| POST | `/api/push-day` | `{site_id, day_report[, reporter, stations, licence]}` | site key |
-| POST | `/api/push-orders` | `{site_id, orders, stock_counts[, reporter, stations]}` | site key |
-| GET | `/api/s/:siteId` | — (viewer data) | site key **or** portal session |
+| POST | `/api/push-day` | `{site_id, day_report[, reporter, stations, licence]}` | factory token or legacy site key |
+| POST | `/api/push-orders` | `{site_id, orders, stock_counts[, reporter, stations, inventory, day_reports, licence]}` | factory token or legacy site key |
+| POST | `/api/auth/push-token` | `{site_id, licence}` | signed licence in body |
+| POST | `/api/licence-heartbeat` | `{site_id, licence?, ack_serial?}` | factory token or legacy site key |
+| POST | `/api/trial-request` | `{site_id, days, reason?}` | factory token or legacy site key |
+| GET | `/api/s/:siteId` | — (viewer data) | portal session |
 | POST | `/api/auth/login` | `{email, password}` | — (sets session cookie) |
 | POST | `/api/auth/logout` | — | session |
 | GET | `/api/auth/me` | — | session |
@@ -30,27 +33,23 @@
 | GET | `/api/releases/file/:name` | installer bytes | session |
 | POST | `/api/admin/releases` | multipart installer upload | vendor_admin session |
 
-Viewer pages: `GET /s/<site_id>` (SPA shell; fetches `/api/s/:siteId` with the key).
+Viewer pages: `GET /s/<site_id>` (SPA shell; fetches `/api/s/:siteId` with a portal session).
 Portal pages: `/login`, `/licence`, `/download`, `/admin` (SPA shells over the
 session API above).
 
 ## Auth
 
-Push/viewer keys (unchanged from v1, extended in v2):
+Factory authentication uses `Authorization: Bearer <token>`. A factory
+exchanges its installed signed licence at `/api/auth/push-token` and receives
+`{ok: true, token, expires_at}`, with `expires_at` in UTC ISO 8601. Tokens are
+bound to the licence serial and site for up to one hour. Frozen sites and
+revoked serials are checked at exchange and on token-authenticated requests.
+A token can only authenticate the four factory routes in the table.
 
-- Header: `Authorization: Bearer <API_KEY>` **or** `X-Site-Key: <API_KEY>`.
-- Each key is bound to exactly one `site_id`. Resolution order: **`api_keys`
-  table (D1, unrevoked) first, `SITE_KEYS` env map fallback** (dev default
-  `dev-key` → `demo-site` when neither is configured).
-- Missing key → `401`; unknown/revoked key → `401`; key for site A used on site B
-  (push or viewer) → `403`. Buyer isolation is enforced in the push handlers and
-  the viewer loader — never trust the URL alone.
-- Key rotation: vendor issues a new key, factory config updated, old key disabled.
-  Pushes with the old key start failing `401`; factory logs and keeps queuing with
-  the new key. Viewer keys rotate the same way.
-- Revoke: disable/delete the key server-side → pushes `401`, viewer `401`.
-  Already-cached data stays frozen (no new writes) until retention pruning.
-  The factory keeps running offline, unaffected.
+Legacy site keys remain accepted via `Authorization: Bearer <API_KEY>` or
+`X-Site-Key: <API_KEY>`. The Worker checks the unrevoked D1 `api_keys` table
+before the `SITE_KEYS` environment map. Credentials for another site return
+403. Missing, expired or revoked credentials return 401.
 
 Portal accounts (new in v2):
 
@@ -103,6 +102,31 @@ Rules: reel weights and box weights are never merged (same rule as `get_slip`).
 ```
 
 Viewer shows orders as **loaded / target** plus the three stock counts.
+The first **Sync now** includes `day_reports` for every locally recorded
+production day. Subsequent uploads include reports added or changed since the
+last acknowledged sync. If the last record for a previously synced date is
+deleted, the app sends an empty replacement for that date. The dashboard updates
+reports by date and returns `production_days_saved` with the number accepted.
+Older clients can still send individual reports to `/api/push-day`.
+New factories can also send `stock_counts.ready_stock_kg` and
+`stock_counts.products` (rows of `{name, boxes, weight_kg}`). Both use the net
+weight of currently Ready cartons across all dates, independently of daily
+production totals. Older snapshots may omit both fields.
+
+### Raw material inventory (optional in v3)
+
+`POST /api/push-orders` may include a complete `inventory` snapshot for that site.
+`materials` contains active rows `{id, name, unit, quantity}`. `movements` contains
+`{id, material_id, name, unit, action, delta, balance, actor, at}`, including
+archived materials. Action is one of `added`, `edited`, `received`, `used`,
+`adjusted` or `archived`. An archive records the removed quantity as a negative
+delta and a zero balance. Quantities have up to three decimal places and a maximum
+magnitude of 999999999.999. `at` is an ISO 8601 UTC timestamp.
+
+A successful inventory write returns `inventory_saved: true`. Omitting inventory
+leaves the previous inventory snapshot intact. Repeating a snapshot replaces it
+without appending duplicate movements. Site-authenticated viewers receive the
+latest available inventory on the site snapshot.
 
 ### Reporter extension (new in v2, optional, backward compatible)
 
@@ -210,6 +234,7 @@ Manifest reuses the `UPDATES.md` `latest.json` shape:
 
 ## Version history
 
+- v3 (2026-11-20): optional raw-material balances and movement history.
 - v2 (2026-10-26): portal accounts (login/sessions/RBAC), one-time admin seed,
   D1 `api_keys` table as primary push-key source (env map fallback), licence
   issuance endpoint + log, key-string transport, R2 releases, reporter/stations

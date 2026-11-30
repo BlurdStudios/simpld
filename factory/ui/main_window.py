@@ -1,8 +1,12 @@
 """Native desktop shell: role-gated sidebar nav, offline-first, scanner-friendly."""
 from __future__ import annotations
+from contextvars import copy_context
+from threading import Thread
+
 from PySide6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
-                               QPushButton, QStackedWidget, QLabel, QButtonGroup)
-from PySide6.QtCore import QObject, Signal, QTimer, QSize, Qt, QPointF, QEvent
+                               QPushButton, QStackedWidget, QLabel, QButtonGroup,
+                               QMessageBox)
+from PySide6.QtCore import QObject, Signal, Slot, QTimer, QSize, Qt, QPointF, QEvent
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from factory import data_access as DA
 from factory.hardware import devices as DEV  # noqa: F401  (applies env/file config)
@@ -20,6 +24,10 @@ HEARTBEAT_MS = 30 * 60 * 1000
 class _HeartbeatBridge(QObject):
     """Carries a background heartbeat result back to the UI thread."""
 
+    done = Signal(dict)
+
+
+class _SyncBridge(QObject):
     done = Signal(dict)
 
 
@@ -292,6 +300,20 @@ class MainWindow(QMainWindow):
 
         self._keys = keys
         side.addStretch(1)
+        if not DA.is_lan():
+            self._sync_busy = False
+            self._sync_bridge = _SyncBridge(self)
+            self._sync_bridge.done.connect(self._on_sync)
+            self.btn_sync = QPushButton("   Sync now")
+            self.btn_sync.setMinimumHeight(40)
+            self.btn_sync.setToolTip("Sync production history, orders, and inventory to the dashboard.")
+            style_button(self.btn_sync, "nav")
+            self._set_nav_icon(self.btn_sync, "refresh")
+            self.btn_sync.clicked.connect(lambda: self._start_sync())
+            side.addWidget(self.btn_sync)
+            summary = self.pages.get("summary")
+            if summary is not None:
+                summary.sync_requested.connect(self._start_sync)
         # No "Devices" nav item and no config dialog: the station device strips
         # auto-detect the hardware and are the only hardware surface. The
         # admin-only Users manager stays (local only — no LAN server op
@@ -457,8 +479,62 @@ class MainWindow(QMainWindow):
 
     def show_settings(self):
         from factory.ui.settings_dialog import SettingsDialog
-        SettingsDialog(self, user=self._user_info, role=self._role_name).exec()
+        dialog = SettingsDialog(self, user=self._user_info, role=self._role_name)
+        if not DA.is_lan():
+            self._sync_bridge.done.connect(dialog._refresh_sync_status)
+        dialog.exec()
+        if not DA.is_lan():
+            self._sync_bridge.done.disconnect(dialog._refresh_sync_status)
         self._refresh_license_banner()
+
+    def _start_sync(self):
+        from factory import sync
+
+        if DA.is_lan() or self._sync_busy:
+            return
+        if not sync.configured():
+            QMessageBox.information(self, "Sync", sync.setup_hint())
+            return
+        self._set_sync_busy(True)
+        bridge = self._sync_bridge
+        auth_context = copy_context()
+
+        def work():
+            try:
+                result = auth_context.run(sync.push_now)
+            except Exception as exc:
+                result = {"ok": False, "detail": str(exc)}
+            try:
+                bridge.done.emit(result)
+            except RuntimeError:
+                # The window can close before the upload returns.
+                pass
+
+        Thread(target=work, daemon=True).start()
+
+    def _set_sync_busy(self, busy: bool):
+        self._sync_busy = busy
+        label = "Syncing…" if busy else "Sync now"
+        self.btn_sync.setText("   " + label)
+        self.btn_sync.setEnabled(not busy)
+        summary = self.pages.get("summary")
+        if summary is not None:
+            summary.btn_sync.setText(label)
+            summary.btn_sync.setEnabled(not busy)
+
+    @Slot(dict)
+    def _on_sync(self, result: dict):
+        from factory.ui.toast import toast
+
+        self._set_sync_busy(False)
+        summary = self.pages.get("summary")
+        if summary is not None:
+            summary.refresh()
+        if result.get("ok"):
+            toast(self, "Already up to date." if result.get("detail") == "up to date" else "Sync done.")
+        else:
+            detail = result.get("detail") or "Dashboard upload did not complete."
+            QMessageBox.warning(self, "Sync", f"Sync failed:\n{detail}")
 
     def _refresh_license_banner(self):
         """Sidebar identity: the licensed CLIENT name always shows (this is

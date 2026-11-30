@@ -1,6 +1,8 @@
 """Plan 009 Phase 3: factory sync (outbound-only). Temp DB, mocked HTTP."""
 import json
 import os
+from pathlib import Path
+import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -53,11 +55,16 @@ def test_adapt_shapes(tmp_path, monkeypatch):
     assert isinstance(dr["by_job"], dict)
     assert push["orders"] and push["orders"][0]["buyer"] == "BUYER1"
     sc = push["stock_counts"]
-    assert set(sc) == {"raw_rolls", "packed_cartons", "dispatched_cartons"}
-    assert sc["packed_cartons"] >= 1
+    ready = DA.ready_stock()
+    assert sc["packed_cartons"] == len(ready)
+    assert sc["ready_stock_kg"] == round(sum(row["total_net"] for row in ready), 3) > 0
+    assert sc["products"] == [{
+        "name": ready[0]["job_name"], "boxes": len(ready), "weight_kg": sc["ready_stock_kg"],
+    }]
 
 
 def test_push_disabled(tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "_licence", lambda: None)
     monkeypatch.delenv("SIMPLD_SYNC_URL", raising=False)
     monkeypatch.delenv("SIMPLD_SYNC_SITE_ID", raising=False)
     monkeypatch.delenv("SIMPLD_SYNC_KEY", raising=False)
@@ -76,6 +83,56 @@ def test_push_queues_offline(tmp_path, monkeypatch):
     monkeypatch.setenv("SIMPLD_DATA_DIR", str(tmp_path / "appdata"))
     res = S.push_now()
     assert res["ok"] is False and res["queued"] is True
+
+
+def test_full_sync_uploads_all_days_and_requires_acknowledgement(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIMPLD_DB", str(tmp_path / "materials.db"))
+    _seed(str(tmp_path / "materials.db"))
+    monkeypatch.setenv("SIMPLD_SYNC_SITE_ID", "test-site")
+    monkeypatch.setenv("SIMPLD_SYNC_KEY", "k")
+    monkeypatch.setenv("SIMPLD_DATA_DIR", str(tmp_path / "appdata"))
+    DA.inventory_change("added", name="BOPP", unit="kg", quantity=3.5)
+    with _db.get_conn() as conn:
+        conn.execute("UPDATE reels SET created_at = '2026-11-17 12:00:00'")
+        conn.execute("UPDATE cartons SET packed_at = '2026-11-18 12:00:00'")
+
+    def test_response(path, payload, _timeout):
+        assert path == "/api/push-orders"
+        assert payload["inventory"] == DA.inventory_snapshot()
+        reports = payload["day_reports"]
+        assert [report["day"] for report in reports] == ["2026-11-17", "2026-11-18"]
+        assert reports[0]["totals"]["reel_count"] == 1
+        assert reports[1]["totals"]["box_count"] == 1
+        return {"inventory_saved": True}
+
+    monkeypatch.setattr(S, "_post_json", test_response)
+    assert S.push_now()["ok"] is False
+    queued = json.loads(Path(S._queue_path()).read_text(encoding="utf-8"))
+    assert "inventory" not in queued[-1]
+    monkeypatch.setattr(S, "_post_json", lambda *_: {
+        "inventory_saved": True, "production_days_saved": 2,
+    })
+    assert S.push_now()["ok"] is True
+
+    def unexpected(*_):
+        pytest.fail("An unchanged sync should not make an upload request")
+
+    monkeypatch.setattr(S, "_post_json", unexpected)
+    assert S.push_now()["detail"] == "up to date"
+    with _db.get_conn() as conn:
+        conn.execute("UPDATE reels SET net = net + 1")
+
+    attempts = []
+
+    def retry(path, payload, _timeout):
+        assert path == "/api/push-orders"
+        attempts.append([report["day"] for report in payload["day_reports"]])
+        return {"inventory_saved": True, "production_days_saved": len(attempts) - 1}
+
+    monkeypatch.setattr(S, "_post_json", retry)
+    assert not S.push_now()["ok"]
+    assert S.push_now()["ok"]
+    assert attempts == [["2026-11-17"], ["2026-11-17"]]
 
 
 def test_setup_hint_points_to_vendor_not_missing_fields(tmp_path, monkeypatch):

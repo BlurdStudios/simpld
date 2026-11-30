@@ -8,7 +8,8 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
                                QTableWidget, QTableWidgetItem, QHeaderView, QLineEdit,
                                QMessageBox, QAbstractItemView, QFrame, QGridLayout,
-                               QScrollArea, QStackedWidget, QSizePolicy)
+                               QScrollArea, QStackedWidget, QSizePolicy, QTabWidget,
+                               QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout)
 from factory import data_access as DA
 from factory.db import bare_carton_no, job_label
 from factory.hardware import mock as HW
@@ -112,12 +113,22 @@ class ProductCard(QFrame):
 class StockPage(QWidget):
     def __init__(self):
         super().__init__()
+        self.setObjectName("readyStockPage")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 12, 0, 12)
-        lay.setSpacing(8)
+        lay.setContentsMargins(0, 16, 0, 16)
+        lay.setSpacing(16)
         ht = QLabel("Ready stock")
         ht.setProperty("page", "title")
         lay.addWidget(ht)
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName("readyStockTabs")
+        lay.addWidget(self.tabs, 1)
+        finished = QWidget()
+        self.tabs.addTab(finished, "Finished Goods")
+        lay = QVBoxLayout(finished)
+        lay.setContentsMargins(0, 16, 0, 0)
+        lay.setSpacing(8)
         bar = QHBoxLayout()
         bar.setSpacing(8)
         self.search = QLineEdit()
@@ -210,6 +221,8 @@ class StockPage(QWidget):
         self._view_rows: list[dict] = []
         self._job_id: int | None = None
         self._offline = False
+        self._build_inventory_tabs()
+        self.tabs.currentChanged.connect(lambda index: self.refresh_inventory() if index else None)
         self.refresh()
         if DA.is_lan():
             # Remote dispatcher auto-refresh without restarting; errors
@@ -236,6 +249,8 @@ class StockPage(QWidget):
                 pass
 
     def refresh(self):
+        if self.tabs.currentIndex() > 0:
+            self.refresh_inventory()
         q = (self.search.text() or "").strip().upper()
         try:
             rows = DA.ready_stock()
@@ -254,6 +269,206 @@ class StockPage(QWidget):
         else:
             self._render_cards()
         self._update_count()
+
+    @staticmethod
+    def _inventory_table(headers):
+        table = QTableWidget(0, len(headers))
+        table.setHorizontalHeaderLabels(headers)
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        table.verticalHeader().hide()
+        table.verticalHeader().setDefaultSectionSize(44)
+        table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        table.setSelectionMode(QAbstractItemView.SingleSelection)
+        table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        table.setAlternatingRowColors(True)
+        table.setShowGrid(False)
+        return table
+
+    def _build_inventory_tabs(self):
+        self.materials_table = self._inventory_table(["Material", "Current balance", "Unit"])
+        self.movements_table = self._inventory_table(
+            ["Date and time (UTC)", "Administrator", "Material", "Action",
+             "Quantity change", "Resulting balance", "Unit"])
+        for column in (0, 3, 4, 5):
+            self.movements_table.horizontalHeader().setSectionResizeMode(
+                column, QHeaderView.ResizeToContents)
+        self._materials = []
+        self._material_actions = []
+        self._inventory_status = []
+        for title, table in (("Raw Materials", self.materials_table),
+                             ("Movement History", self.movements_table)):
+            page = QWidget()
+            layout = QVBoxLayout(page)
+            layout.setContentsMargins(0, 16, 0, 0)
+            layout.setSpacing(12)
+            toolbar = QHBoxLayout()
+            toolbar.setSpacing(8)
+            layout.addLayout(toolbar)
+            if table is self.materials_table and not DA.is_lan() and (
+                    DA.current_user() or {}).get("role") == "admin":
+                actions = QHBoxLayout()
+                actions.setSpacing(8)
+                for action, label in (
+                        ("added", "Add material"), ("edited", "Edit name"),
+                        ("received", "Receive"), ("used", "Use"),
+                        ("adjusted", "Correct balance"), ("archived", "Archive")):
+                    button = QPushButton(label)
+                    button.setMinimumHeight(40)
+                    style_button(button, "primary" if action == "added" else "secondary")
+                    button.clicked.connect(lambda checked=False, a=action: self._change_material(a))
+                    (toolbar if action == "added" else actions).addWidget(button)
+                    self._material_actions.append((action, button))
+                actions.addStretch()
+                layout.addLayout(actions)
+            toolbar.addStretch()
+            refresh = QPushButton("Refresh")
+            refresh.setMinimumHeight(40)
+            style_button(refresh, "secondary")
+            refresh.clicked.connect(self.refresh_inventory)
+            toolbar.addWidget(refresh)
+            status = QLabel()
+            status.setWordWrap(True)
+            status.setProperty("hint", True)
+            layout.addWidget(status)
+            self._inventory_status.append(status)
+            layout.addWidget(table, 1)
+            self.tabs.addTab(page, title)
+        self._inventory_available = False
+        self.materials_table.itemSelectionChanged.connect(self._update_material_actions)
+        self._update_material_actions()
+
+    def _selected_material(self):
+        rows = self.materials_table.selectionModel().selectedRows()
+        if rows and rows[0].row() < len(self._materials):
+            return self._materials[rows[0].row()]
+        return None
+
+    def _update_material_actions(self):
+        material = self._selected_material()
+        for action, button in self._material_actions:
+            button.setEnabled(self._inventory_available and (action == "added" or material is not None))
+
+    @staticmethod
+    def _fill_inventory_table(table, rows):
+        table.clearSelection()
+        table.setRowCount(len(rows))
+        for row, values in enumerate(rows):
+            for col, value in enumerate(values):
+                table.setItem(row, col, QTableWidgetItem(str(value)))
+
+    def refresh_inventory(self):
+        selected_id = (self._selected_material() or {}).get("id")
+        try:
+            snapshot = DA.inventory_snapshot()
+        except Exception as exc:
+            self._inventory_available = False
+            self._materials = []
+            self._fill_inventory_table(self.materials_table, [])
+            self._fill_inventory_table(self.movements_table, [])
+            for label in self._inventory_status:
+                label.setText(DA.describe_error(exc)[0])
+                label.show()
+        else:
+            self._inventory_available = True
+            self._materials = snapshot["materials"]
+            movements = snapshot["movements"]
+            self._fill_inventory_table(self.materials_table, [
+                (row["name"], f'{row["quantity"]:.3f}', row["unit"]) for row in self._materials])
+            self._fill_inventory_table(self.movements_table, [
+                (row["at"].replace("T", " ").removesuffix("Z"), row["actor"], row["name"],
+                 {"used": "Used", "adjusted": "Corrected"}.get(row["action"], row["action"].capitalize()),
+                 f'{row["delta"]:+.3f}' if row["delta"] else "0.000",
+                 f'{row["balance"]:.3f}', row["unit"]) for row in movements])
+            for label, rows, empty in zip(self._inventory_status,
+                                          (self._materials, movements),
+                                          ("No raw materials.", "No recorded movements.")):
+                label.setText(empty)
+                label.setVisible(not rows)
+            for row, material in enumerate(self._materials):
+                if material["id"] == selected_id:
+                    self.materials_table.selectRow(row)
+                    break
+        self._update_material_actions()
+
+    def _change_material(self, action):
+        material = self._selected_material()
+        if not self._inventory_available or (action != "added" and material is None):
+            return
+        if action == "archived":
+            message = f'Archive {material["name"]}?'
+            if material["quantity"]:
+                message += (
+                    f'\nThe balance of {material["quantity"]:.3f} {material["unit"]} '
+                    "will be removed and recorded in Movement History.")
+            answer = QMessageBox.question(
+                self, "Archive material", message,
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if answer == QMessageBox.Yes:
+                try:
+                    DA.inventory_change(action, material_id=material["id"])
+                except Exception as exc:
+                    _show_backend_error(self, exc)
+                else:
+                    self.refresh_inventory()
+            return
+
+        dialog = QDialog(self)
+        title, quantity_label = {
+            "added": ("Add material", "Opening balance"),
+            "edited": ("Edit name", ""),
+            "received": ("Receive material", "Quantity received"),
+            "used": ("Use material", "Quantity used"),
+            "adjusted": ("Correct balance", "New balance"),
+        }[action]
+        dialog.setWindowTitle(title)
+        form = QFormLayout(dialog)
+        form.setContentsMargins(20, 20, 20, 20)
+        form.setHorizontalSpacing(16)
+        form.setVerticalSpacing(12)
+        name = unit = quantity = None
+        if action in ("added", "edited"):
+            name = QLineEdit(material["name"] if action == "edited" else "")
+            form.addRow("Material name", name)
+        else:
+            material_label = QLabel(material["name"])
+            material_label.setTextFormat(Qt.PlainText)
+            form.addRow("Material", material_label)
+        if action == "added":
+            unit = QLineEdit()
+            form.addRow("Unit", unit)
+        if quantity_label:
+            quantity = QDoubleSpinBox()
+            quantity.setDecimals(3)
+            quantity.setMaximum(999_999_999.999)
+            if action in ("received", "used"):
+                quantity.setMinimum(0.001)
+            if action != "added":
+                quantity.setSuffix(" " + material["unit"])
+                balance = QLabel(f'{material["quantity"]:.3f} {material["unit"]}')
+                balance.setTextFormat(Qt.PlainText)
+                form.addRow("Current balance", balance)
+            if action == "adjusted":
+                quantity.setValue(material["quantity"])
+            form.addRow(quantity_label, quantity)
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        form.addRow(buttons)
+
+        def save():
+            try:
+                DA.inventory_change(
+                    action, material_id=material["id"] if action != "added" else None,
+                    name=name.text() if name is not None else None,
+                    unit=unit.text() if unit is not None else None,
+                    quantity=quantity.value() if quantity is not None else None)
+            except Exception as exc:
+                _show_backend_error(dialog, exc)
+            else:
+                dialog.accept()
+
+        buttons.accepted.connect(save)
+        buttons.rejected.connect(dialog.reject)
+        if dialog.exec() == QDialog.Accepted:
+            self.refresh_inventory()
 
     def _jobs(self) -> dict[int, list[dict]]:
         jobs: dict[int, list[dict]] = {}

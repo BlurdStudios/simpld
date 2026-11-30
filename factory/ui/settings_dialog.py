@@ -12,13 +12,13 @@ Deliberately ABSENT by owner request:
   otherwise it is found quietly by USB ID (or raw USB on Linux). Settings
   would only invite fiddling.
   Sync inputs — the licence IS the verification: the site ID comes from
-  the installed licence and the dashboard address is fixed. One button
-  runs sync now.
+  the installed licence and the dashboard address is fixed. Uploads start
+  from the main window.
 About is a page here, not a separate dialog.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Slot
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QVBoxLayout, QLabel, QPushButton,
                                QStackedWidget, QLineEdit, QSpinBox,
                                QMessageBox, QWidget, QFrame, QScrollArea)
@@ -180,7 +180,7 @@ class SettingsDialog(QDialog):
     # ----- Sync ---------------------------------------------------------
     def _build_sync(self) -> QWidget:
         from factory import sync as SYNC
-        w, lay = _page("Sync", "Push production to the vendor dashboard.")
+        w, lay = _page("Sync", "View dashboard upload status.")
         card, cl = _card()
         url, site, _key = SYNC._cfg()
         cl.addLayout(_kv_row("Dashboard", url, wrap=True))
@@ -197,9 +197,6 @@ class SettingsDialog(QDialog):
         cl.addLayout(row)
         lay.addWidget(card)
 
-        btn = _button("Sync now", "primary", "Push today's data to the vendor dashboard now.")
-        btn.clicked.connect(self._sync_now)
-        lay.addWidget(btn, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(_hint(
             "Verified by your licence — the site ID comes with it, nothing to "
             "enter. The factory works fully offline; sync is outbound only."))
@@ -207,6 +204,7 @@ class SettingsDialog(QDialog):
         self._refresh_sync_status()
         return w
 
+    @Slot()
     def _refresh_sync_status(self):
         try:
             from factory import sync as SYNC
@@ -220,31 +218,6 @@ class SettingsDialog(QDialog):
                 self.s_status.setText("Set up. Not yet pushed.")
         except Exception as e:
             self.s_status.setText(f"Sync status unavailable: {e}")
-
-    def _sync_now(self):
-        from factory import sync as SYNC
-        from factory.ui.toast import toast
-        if not SYNC.configured():
-            self._refresh_sync_status()
-            QMessageBox.information(self, "Sync", SYNC.setup_hint())
-            return
-        try:
-            res = SYNC.push_now()
-        except Exception as e:
-            QMessageBox.warning(self, "Sync", f"Sync failed:\n{e}")
-            self._refresh_sync_status()
-            return
-        self._refresh_sync_status()
-        detail = str(res.get("detail") or "")
-        if res.get("ok"):
-            toast(self, "Sync done.")
-        elif res.get("queued"):
-            QMessageBox.information(
-                self, "Sync",
-                f"Dashboard unreachable — queued.\n{detail}\n"
-                "The floor is unaffected; it retries next window.")
-        else:
-            QMessageBox.warning(self, "Sync", f"Sync failed:\n{detail}")
 
     # ----- Licence ------------------------------------------------------
     def _build_licence(self) -> QWidget:

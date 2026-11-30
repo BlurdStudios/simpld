@@ -251,6 +251,20 @@ def test_role_boundaries_enforced_server_side(lan):
     assert admin.daily_summary()["day"]
 
 
+def test_lan_clients_can_read_but_cannot_edit_inventory(lan):
+    from factory import inventory
+
+    assert A.authenticate("admin", "admin123", lan["db"])
+    inventory.change("added", name="Paint", unit="L", quantity=4, path=lan["db"])
+    dispatcher = _client(lan, "dispatcher", "dispatch123")
+    snapshot = dispatcher.inventory_snapshot()
+    assert snapshot["materials"][0]["quantity"] == 4
+    assert snapshot["movements"][0]["actor"] == "admin"
+    status, _ = _raw(lan, {"op": "inventory_change", "args": {"action": "archived"}},
+                     token=dispatcher.token)
+    assert status == 422
+
+
 def test_no_role_forging(lan):
     """Client-supplied actor/role/path/period args are rejected, never honored."""
     pack = _client(lan, "packager", "pack123")

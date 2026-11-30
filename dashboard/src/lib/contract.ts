@@ -44,6 +44,23 @@ export interface StockCounts {
   raw_rolls: number;
   packed_cartons: number;
   dispatched_cartons: number;
+  ready_stock_kg?: number;
+  products?: { name: string; boxes: number; weight_kg: number }[];
+}
+
+export interface InventorySnapshot {
+  materials: { id: number; name: string; unit: string; quantity: number }[];
+  movements: {
+    id: number;
+    material_id: number;
+    name: string;
+    unit: string;
+    action: "added" | "edited" | "received" | "used" | "adjusted" | "archived";
+    delta: number;
+    balance: number;
+    actor: string;
+    at: string;
+  }[];
 }
 
 export interface PushDayPayload {
@@ -55,6 +72,8 @@ export interface PushOrdersPayload {
   site_id: string;
   orders: OrderProgress[];
   stock_counts: StockCounts;
+  inventory?: InventorySnapshot;
+  day_reports?: DayReport[];
 }
 
 export interface SiteSnapshot {
@@ -63,6 +82,7 @@ export interface SiteSnapshot {
   days: Record<string, DayReport>; // keyed by day YYYY-MM-DD
   orders: OrderProgress[];
   stock_counts: StockCounts | null;
+  inventory?: InventorySnapshot;
 }
 
 export function validateDayReport(v: unknown): v is DayReport {
@@ -81,10 +101,10 @@ export function validateDayReport(v: unknown): v is DayReport {
   return true;
 }
 
-export function validateOrdersPayload(v: unknown): v is { orders: OrderProgress[]; stock_counts: StockCounts } {
+export function validateOrdersPayload(v: unknown): v is PushOrdersPayload {
   if (typeof v !== "object" || v === null) return false;
   const d = v as Record<string, unknown>;
-  if (!Array.isArray(d.orders)) return false;
+  if (typeof d.site_id !== "string" || !Array.isArray(d.orders)) return false;
   const s = d.stock_counts as Record<string, unknown> | undefined;
   if (
     typeof s !== "object" || s === null ||
@@ -93,12 +113,52 @@ export function validateOrdersPayload(v: unknown): v is { orders: OrderProgress[
     typeof s.dispatched_cartons !== "number"
   )
     return false;
+  const nonnegative = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  if (s.ready_stock_kg !== undefined && !nonnegative(s.ready_stock_kg)) return false;
+  if (s.products !== undefined && (!Array.isArray(s.products) || !s.products.every(
+    (p) => p && typeof p.name === "string" && p.name.length > 0 &&
+      nonnegative(p.boxes) && Number.isSafeInteger(p.boxes) && nonnegative(p.weight_kg),
+  ))) return false;
   for (const o of d.orders as unknown[]) {
+    if (typeof o !== "object" || o === null) return false;
     const r = o as Record<string, unknown>;
     if (typeof r.order_id !== "string" || typeof r.buyer !== "string") return false;
     if (typeof r.target_qty !== "number" || typeof r.loaded_qty !== "number") return false;
   }
-  return true;
+  if (d.day_reports !== undefined && (
+    !Array.isArray(d.day_reports) || !d.day_reports.every(validateDayReport) ||
+    new Set(d.day_reports.map((report) => report.day)).size !== d.day_reports.length
+  )) return false;
+  return d.inventory === undefined || validateInventory(d.inventory);
+}
+
+function validateInventory(v: unknown): v is InventorySnapshot {
+  if (typeof v !== "object" || v === null) return false;
+  const { materials, movements } = v as Record<string, unknown>;
+  if (!Array.isArray(materials) || !Array.isArray(movements)) return false;
+
+  const hasText = (value: unknown, max: number) =>
+    typeof value === "string" && value.trim().length > 0 && [...value].length <= max;
+  const isId = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+  const isQuantity = (value: unknown): value is number =>
+    typeof value === "number" && Math.abs(value) <= 999999999.999 && Number(value.toFixed(3)) === value;
+  const isUtcTimestamp = (value: unknown) => {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)) return false;
+    const date = new Date(value);
+    return Number.isFinite(date.valueOf()) && date.toISOString() === value.replace("Z", ".000Z");
+  };
+  const actions = ["added", "edited", "received", "used", "adjusted", "archived"];
+
+  return materials.every((m) =>
+    m && isId(m.id) && hasText(m.name, 100) && hasText(m.unit, 24) &&
+    isQuantity(m.quantity) && m.quantity >= 0
+  ) && movements.every((m) =>
+    m && isId(m.id) && isId(m.material_id) && hasText(m.name, 100) && hasText(m.unit, 24) &&
+    actions.includes(m.action) && typeof m.actor === "string" && m.actor.trim().length > 0 &&
+    isQuantity(m.delta) && isQuantity(m.balance) && m.balance >= 0 &&
+    isUtcTimestamp(m.at)
+  ) && new Set(materials.map((m) => m.id)).size === materials.length &&
+    new Set(movements.map((m) => m.id)).size === movements.length;
 }
 
 // ---------- v2: reporter extension (optional, backward compatible) ----------
@@ -122,10 +182,7 @@ export interface PushDayPayloadV2 extends PushDayPayload {
   stations?: StationHeartbeat[];
 }
 
-export interface PushOrdersPayloadV2 {
-  site_id: string;
-  orders: OrderProgress[];
-  stock_counts: StockCounts;
+export interface PushOrdersPayloadV2 extends PushOrdersPayload {
   reporter?: ReporterInfo;
   stations?: StationHeartbeat[];
 }

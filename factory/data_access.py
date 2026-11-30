@@ -555,6 +555,22 @@ def ready_stock_summary() -> dict:
     return _svc.ready_stock_summary()
 
 
+def inventory_snapshot() -> dict:
+    if backend() == "lan":
+        return _lan_client().inventory_snapshot()
+    from . import inventory
+    return inventory.snapshot()
+
+
+def inventory_change(action: str, *, material_id: int | None = None,
+                     name: str | None = None, unit: str | None = None,
+                     quantity: float | None = None) -> None:
+    if backend() == "lan":
+        raise RemoteUnsupportedError("Edit raw materials on the packager PC.")
+    from . import inventory
+    inventory.change(action, material_id=material_id, name=name, unit=unit, quantity=quantity)
+
+
 def ready_stock(job_id: int | None = None) -> list:
     if backend() == "lan":
         return _lan_client().ready_stock(job_id)

@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushB
                                QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox,
                                QFrame, QGridLayout, QAbstractItemView, QFileDialog, QLineEdit,
                                QTabBar, QDialog, QComboBox, QDateEdit)
-from PySide6.QtCore import Qt, QDate
+from PySide6.QtCore import Qt, QDate, Signal
 from factory import data_access as DA
 from factory.db import bare_carton_no, job_label
 from factory.ui.styles import style_button, status_color
@@ -315,6 +315,8 @@ class HistoryPage(QWidget):
 
 
 class SummaryPage(QWidget):
+    sync_requested = Signal()
+
     def __init__(self):
         super().__init__()
         lay = QVBoxLayout(self)
@@ -354,9 +356,9 @@ class SummaryPage(QWidget):
         self.btn_sync = QPushButton("Sync now")
         self.btn_sync.setMinimumHeight(40)
         style_button(self.btn_sync, "secondary")
-        self.btn_sync.setToolTip("Push today's report + orders to the vendor "
-                                 "dashboard (outbound only; offline-safe).")
+        self.btn_sync.setToolTip("Sync production history, orders, and inventory to the dashboard.")
         bar.addWidget(self.btn_sync)
+        self.btn_sync.setHidden(DA.is_lan())
         bar.addStretch(1)
         lay.addLayout(bar)
         grid = QGridLayout()
@@ -426,7 +428,7 @@ class SummaryPage(QWidget):
                     f"Last sync: {_ls['at']} ({_ok}"
                     f"{f' — {_ls.get('detail')}' if _ls.get('detail') else ''})")
             elif not _SYNC.configured():
-                self.sync_label.setText("Sync: disabled (set SIMPLD_SYNC_URL/_SITE_ID/_KEY)")
+                self.sync_label.setText(_SYNC.setup_hint())
             else:
                 self.sync_label.setText("Sync: not yet pushed")
         except Exception:
@@ -481,27 +483,11 @@ class SummaryPage(QWidget):
         DayReportDialog(self, day).exec()
 
     def sync_now(self):
-        """Manual outbound push after the Evening backup (offline-safe)."""
+        """Request a full dashboard sync."""
         from factory import sync as _SYNC
-        from factory.ui.toast import toast
         if not _SYNC.configured():
             return QMessageBox.information(self, "Sync", _SYNC.setup_hint())
-        day = self.date_edit.date().toString("yyyy-MM-dd")
-        try:
-            res = _SYNC.push_now(day if day else None)
-        except Exception as e:
-            return QMessageBox.warning(self, "Sync", f"Sync failed:\n{e}")
-        self.refresh()
-        if res.get("ok"):
-            toast(self, "Sync done.")
-        elif res.get("queued"):
-            QMessageBox.information(
-                self, "Sync",
-                f"Dashboard unreachable — queued ({res.get('detail')}).\n"
-                "The floor is unaffected; it retries next window.")
-        else:
-            QMessageBox.warning(self, "Sync",
-                                f"Sync failed:\n{res.get('detail')}")
+        self.sync_requested.emit()
 
 
 class DayReportDialog(QDialog):

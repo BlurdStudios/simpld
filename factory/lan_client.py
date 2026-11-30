@@ -256,6 +256,9 @@ class LanClient:
     def ready_stock_summary(self) -> dict:
         return self.call("ready_stock_summary", {})
 
+    def inventory_snapshot(self) -> dict:
+        return self.call("inventory_snapshot", {})
+
     def find_carton(self, scan_text: str) -> dict | None:
         return self.call("find_carton", {"scan_text": scan_text})
 

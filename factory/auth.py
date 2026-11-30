@@ -43,6 +43,7 @@ PERMISSION_ROLES: dict[str, tuple[str, ...]] = {
     "production.reweigh": ("packager", "admin"),
     "production.print": ("packager", "admin"),
     "product.manage": ("packager", "admin"),
+    "inventory.manage": ("admin",),
     "job.manage": ("packager", "admin"),
     # Dispatch bay mutations (orders, scans, complete/cancel).
     "dispatch.mutate": ("dispatcher", "admin"),

@@ -2811,6 +2811,18 @@ def daily_summary(day: str | None = None, path: str | None = None) -> dict:
 
 
 # ---------- daily report (day-scoped line items across all jobs) ----------
+def production_days(path: str | None = None) -> list[str]:
+    c = get_conn(path)
+    try:
+        rows = c.execute(
+            "SELECT date(created_at) AS day FROM reels "
+            "UNION SELECT date(packed_at) AS day FROM cartons ORDER BY day"
+        ).fetchall()
+        return [row["day"] for row in rows if row["day"]]
+    finally:
+        c.close()
+
+
 def day_report(day: str | None = None, path: str | None = None) -> dict:
     """Every reel weighed + every box packed on one day, across ALL jobs.
 
