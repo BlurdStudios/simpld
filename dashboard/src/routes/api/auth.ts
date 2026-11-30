@@ -1,9 +1,9 @@
 // POST /api/auth/login  { site_id, password } (clients) | { email, password } (admins)
 // POST /api/auth/logout -> clears session + cookie.
+// POST /api/auth/password { current_password, new_password } (signed-in clients)
 // GET  /api/auth/me     -> current session user (401 when logged out).
 //
-// Deliberately simple (layman-simple portal model): one password per user,
-// set and shared by the vendor admin. No one-time codes, no setup flow.
+// The vendor admin provisions the initial password.
 
 import type { AccountsStore } from "../../lib/db";
 import { toPublic } from "../../lib/db";
@@ -47,4 +47,39 @@ export async function handleMe(req: Request, accounts: AccountsStore): Promise<R
   const user = await getSessionUser(req, accounts);
   if (!user) return json({ error: "login required" }, 401);
   return json({ ok: true, user: toSessionUser(user) });
+}
+
+export async function handleChangePassword(req: Request, accounts: AccountsStore): Promise<Response> {
+  const session = await getSessionUser(req, accounts);
+  if (!session) return json({ error: "Please sign in again." }, 401);
+  if (session.role !== "client") return json({ error: "Client account required." }, 403);
+
+  let body: { current_password?: unknown; new_password?: unknown } | null;
+  try {
+    body = await req.json();
+  } catch {
+    return json({ error: "Invalid request." }, 400);
+  }
+  const current = body?.current_password;
+  const next = body?.new_password;
+  if (typeof current !== "string" || !current) {
+    return json({ error: "Enter your current password." }, 400);
+  }
+  if (typeof next !== "string" || next.length < 8) {
+    return json({ error: "Use at least 8 characters for your new password." }, 400);
+  }
+  if (current === next) return json({ error: "Choose a different password." }, 400);
+
+  const user = await accounts.findUserById(session.id);
+  if (!user || user.disabled || user.role !== "client") {
+    return json({ error: "Please sign in again." }, 401);
+  }
+  const previousHash = user.pass_hash;
+  if (!(await verifyPassword(current, previousHash))) {
+    return json({ error: "Current password is incorrect." }, 400);
+  }
+  if (!(await accounts.changeClientPassword(user.id, previousHash, next))) {
+    return json({ error: "Your account changed. Please try again." }, 409);
+  }
+  return json({ ok: true });
 }

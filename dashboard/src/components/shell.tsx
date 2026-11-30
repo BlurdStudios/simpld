@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { ChangePasswordDialog } from "@/components/change-password-dialog";
 import { useAuth } from "@/lib/session";
 
 interface NavItem {
@@ -88,6 +89,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const { me, logout } = useAuth();
   const location = useLocation();
   const [open, setOpen] = useState(false);
+  const passwordDialog = useRef<HTMLDialogElement>(null);
+  const canChangePassword = me?.role === "client";
 
   const content = shellContent(location.pathname, me);
 
@@ -138,9 +141,27 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 {me.role === "vendor_admin" ? "vendor admin" : `client${me.site_id ? ` · ${me.site_id}` : ""}`}
               </Badge>
             </div>
-            <Button variant="ghost" size="icon" title="Log out" onClick={logout}>
-              <HugeiconsIcon icon={Logout01Icon} size={18} />
-            </Button>
+            <div className="flex shrink-0 items-center gap-1">
+              {canChangePassword && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  title="Change password"
+                  aria-label="Change password"
+                  aria-haspopup="dialog"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    passwordDialog.current?.showModal();
+                  }}
+                >
+                  <HugeiconsIcon icon={Key01Icon} size={18} />
+                </Button>
+              )}
+              <Button variant="ghost" size="icon" title="Log out" onClick={logout}>
+                <HugeiconsIcon icon={Logout01Icon} size={18} />
+              </Button>
+            </div>
           </div>
         ) : (
           (() => {
@@ -191,6 +212,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       <main className="p-4 md:ml-60 md:p-8">
         <div className="mx-auto max-w-6xl">{children}</div>
       </main>
+      {canChangePassword && <ChangePasswordDialog dialogRef={passwordDialog} />}
     </div>
   );
 }

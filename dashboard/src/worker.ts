@@ -24,7 +24,7 @@ import { reportersForEnv, storeForEnv } from "./lib/store";
 import { handlePushDay } from "./routes/api/push-day";
 import { handlePushToken } from "./routes/api/push-token";
 import { handlePushOrders } from "./routes/api/push-orders";
-import { handleLogin, handleLogout, handleMe } from "./routes/api/auth";
+import { handleChangePassword, handleLogin, handleLogout, handleMe } from "./routes/api/auth";
 import { handleSeed } from "./routes/api/admin-seed";
 import { handleAdminOverview } from "./routes/api/admin-overview";
 import { handleAdminUsers } from "./routes/api/admin-users";
@@ -122,6 +122,7 @@ export default {
       return handleLogin(req, accounts);
     }
     if (req.method === "POST" && path === "/api/auth/logout") return handleLogout(req, accounts);
+    if (req.method === "POST" && path === "/api/auth/password") return handleChangePassword(req, accounts);
     if (req.method === "GET" && path === "/api/auth/me") return handleMe(req, accounts);
     if (req.method === "POST" && path === "/api/admin/seed") return handleSeed(req, env, accounts);
 

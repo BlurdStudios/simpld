@@ -219,6 +219,7 @@ export interface AccountsStore {
   /** Create a pending client (first login via POST /api/auth/setup). */
   /** Set/replace a user's password (admin action). Throws on short password. */
   setPassword(userId: string, password: string): Promise<PublicUser>;
+  changeClientPassword(userId: string, previousHash: string, password: string): Promise<boolean>;
   /** Delete a user (rollback for failed issuance). True when a row was removed. */
   deleteUser(id: string): Promise<boolean>;
   listUsers(): Promise<PublicUser[]>;
@@ -309,6 +310,14 @@ export class D1AccountsStore implements AccountsStore {
     const next = await this.findUserById(userId);
     if (!next) throw new Error("unknown user");
     return toPublic(next);
+  }
+
+  async changeClientPassword(userId: string, previousHash: string, password: string): Promise<boolean> {
+    const updated = await this.db
+      .prepare("UPDATE users SET pass_hash=? WHERE id=? AND pass_hash=? AND role='client' AND disabled=0 RETURNING id")
+      .bind(await hashPassword(password), userId, previousHash)
+      .first<{ id: string }>();
+    return updated !== null;
   }
 
   async deleteUser(id: string): Promise<boolean> {
@@ -588,6 +597,15 @@ class MemoryD1 implements D1Like {
           return { success: true };
         };
         const runAll = async <T>(): Promise<T[]> => {
+          if (q.startsWith("UPDATE users SET pass_hash=? WHERE id=? AND pass_hash=?")) {
+            const [passHash, id, previousHash] = params;
+            const user = t.users.find((u) =>
+              u.id === id && u.pass_hash === previousHash && u.role === "client" && u.disabled === 0
+            );
+            if (!user) return [];
+            user.pass_hash = passHash;
+            return [{ id }] as T[];
+          }
           if (q.startsWith("SELECT COUNT(*) AS n FROM users")) return [{ n: t.users.length } as unknown as T];
           if (q.startsWith("SELECT * FROM users WHERE email=?"))
             return t.users.filter((u) => u.email === params[0]) as unknown as T[];

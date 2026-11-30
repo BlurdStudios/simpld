@@ -957,6 +957,32 @@ test("onboarding: admin sets a new password; old dies; non-admin refused", async
   assert.equal(r.status, 403);
 });
 
+test("client can change their own password after signing in", async () => {
+  const { env, adminCookie } = await onboardEnv();
+  const site_id = "client-password";
+  const initial = "initial-pass12";
+  const next = "new-password12";
+  const post = (path: string, body: unknown, cookie?: string) =>
+    worker.fetch(req(path, { method: "POST", cookie, body: JSON.stringify(body) }), env);
+
+  const created = await post("/api/admin/users", { email: "client@example.com", site_id, password: initial }, adminCookie);
+  assert.equal(created.status, 201);
+  const login = (password: string) => post("/api/auth/login", { site_id, password });
+  const clientCookie = sessionCookie(await login(initial));
+  const change = (current_password: string, new_password: string, cookie?: string) =>
+    post("/api/auth/password", { current_password, new_password }, cookie);
+
+  assert.equal((await change(initial, next)).status, 401);
+  assert.equal((await change(initial, next, adminCookie)).status, 403);
+  assert.equal((await change("wrong-password", next, clientCookie)).status, 400);
+  assert.equal((await change(initial, "short", clientCookie)).status, 400);
+  assert.equal((await login(initial)).status, 200);
+  assert.equal((await change(initial, next, clientCookie)).status, 200);
+  assert.equal((await login(initial)).status, 401);
+  assert.equal((await login(next)).status, 200);
+  assert.equal((await worker.fetch(req("/api/auth/me", { cookie: clientCookie }), env)).status, 200);
+});
+
 test("onboarding: legacy client (pre-OTP account) — admin sets the password the customer was never given", async () => {
   const { env, accounts, adminCookie } = await onboardEnv();
 
