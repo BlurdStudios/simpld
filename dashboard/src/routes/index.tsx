@@ -1,135 +1,39 @@
-import { useState } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  ViewIcon,
-  Key01Icon,
-  Download01Icon,
-  Shield01Icon,
-} from "@hugeicons/core-free-icons";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useAuth } from "@/lib/session";
+import { BoxesIcon, DeliveryTruck01Icon, PackageIcon } from "@hugeicons/core-free-icons";
 
-export const Route = createFileRoute("/")({
-  component: LandingRoute,
-});
+export const Route = createFileRoute("/")({ component: Landing });
 
-function LandingRoute() {
-  return <Landing />;
-}
+const features = [
+  { title: "Production", detail: "Review output for today and yesterday.", icon: BoxesIcon },
+  { title: "Orders", detail: "See order progress and dispatch status.", icon: DeliveryTruck01Icon },
+  { title: "Stock", detail: "Check the latest inventory snapshot from your site.", icon: PackageIcon },
+];
 
 export function Landing() {
-  const { me } = useAuth();
-  const navigate = useNavigate();
-  const [siteId, setSiteId] = useState("");
-
-  if (me === undefined) return null;
-
-  // Logged in: role-aware overview.
-  if (me) {
-    const clientSite = me.role === "client" ? me.site_id : null;
-    return (
-      <div className="flex flex-col gap-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Overview</h1>
-          <p className="text-sm text-muted-foreground">
-            Signed in as {me.email}
-            {clientSite ? ` · site ${clientSite}` : ""}
-          </p>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {clientSite && (
-            <Link to="/s/$siteId" params={{ siteId: clientSite }}>
-              <Card className="transition-colors hover:border-primary">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <HugeiconsIcon icon={ViewIcon} size={18} /> My site
-                  </CardTitle>
-                  <CardDescription>Yesterday + today production, orders, stock.</CardDescription>
-                </CardHeader>
-              </Card>
-            </Link>
-          )}
-          <Link to="/licence">
-            <Card className="transition-colors hover:border-primary">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <HugeiconsIcon icon={Key01Icon} size={18} /> Licence
-                </CardTitle>
-                <CardDescription>Issue a signed licence for a Machine ID.</CardDescription>
-              </CardHeader>
-            </Card>
-          </Link>
-          <Link to="/download">
-            <Card className="transition-colors hover:border-primary">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <HugeiconsIcon icon={Download01Icon} size={18} /> Downloads
-                </CardTitle>
-                <CardDescription>Latest Simpl'd installer, SHA-256 verified.</CardDescription>
-              </CardHeader>
-            </Card>
-          </Link>
-          {me.role === "vendor_admin" && (
-            <Link to="/admin">
-              <Card className="transition-colors hover:border-primary">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <HugeiconsIcon icon={Shield01Icon} size={18} /> Admin
-                  </CardTitle>
-                  <CardDescription>Users, keys, sites, licences, releases.</CardDescription>
-                </CardHeader>
-              </Card>
-            </Link>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // Logged out: product hero + the SITE-ID login form. The vendor login is
-  // never offered here (or anywhere public) — vendor staff use the unlinked
-  // /admin/login directly. No self-registration; every client gets a
-  // provisioned account.
   return (
-    <div className="mx-auto flex max-w-lg flex-col justify-center gap-6 py-8">
-      <div className="text-center">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-xl font-bold text-primary-foreground">
-          S
-        </div>
-        <h1 className="text-2xl font-bold tracking-tight">Simpl'd factory portal</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Cached pushes only — no live factory queries. Logins are provisioned
-          by your vendor.
+    <main className="mx-auto max-w-6xl px-5 pb-12 sm:px-8">
+      <section className="max-w-3xl py-16 sm:py-24" aria-labelledby="landing-title">
+        <h1 id="landing-title" className="text-4xl font-bold tracking-tight sm:text-6xl">
+          Factory operations in one place
+        </h1>
+        <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted-foreground">
+          Use the Simpl'd portal to review production, track orders through dispatch, and see what’s in stock at your site.
         </p>
-      </div>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Log in to your site</CardTitle>
-          <CardDescription>Enter your site ID to continue.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            className="grid gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const id = siteId.trim();
-              if (id) navigate({ to: "/s/$siteId/login", params: { siteId: id } });
-            }}
-          >
-            <Input
-              value={siteId}
-              onChange={(e) => setSiteId(e.target.value)}
-              placeholder="Site ID (e.g. VASAVI)"
-            />
-            <Button type="submit" className="w-full" disabled={!siteId.trim()}>
-              Continue
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+      </section>
+      <ul className="grid gap-6 border-t pt-8 sm:grid-cols-3">
+        {features.map(({ title, detail, icon }) => (
+          <li key={title} className="flex items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent text-accent-foreground">
+              <HugeiconsIcon icon={icon} size={20} aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="font-semibold">{title}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{detail}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </main>
   );
 }

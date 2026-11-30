@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { ChangePasswordDialog } from "@/components/change-password-dialog";
+import { PublicLayout } from "@/components/public-layout";
 import { useAuth } from "@/lib/session";
 
 interface NavItem {
@@ -42,7 +43,7 @@ function vendorContent(me: { role: string } | null | undefined): ShellContent {
   return {
     brand: { title: "Simpl'd Vendor", subtitle: "factory portal" },
     items: [
-      { to: "/", label: "Overview", icon: DashboardSquare01Icon },
+      { to: "/dashboard", label: "Overview", icon: DashboardSquare01Icon, exact: true },
       ...(me ? [{ to: "/licence", label: "Licence", icon: Key01Icon }] : []),
       ...(me ? [{ to: "/download", label: "Downloads", icon: Download01Icon }] : []),
       ...(me?.role === "vendor_admin"
@@ -68,7 +69,7 @@ function customerContent(siteId: string, onLogin: boolean, me: { role: string } 
           { to: `${base}/downloads`, label: "Downloads", icon: Download01Icon },
           // A vendor admin previewing a customer's site gets a way back.
           ...(me?.role === "vendor_admin"
-            ? [{ to: "/", label: "Vendor portal", icon: ArrowLeft01Icon, exact: true }]
+            ? [{ to: "/dashboard", label: "Vendor portal", icon: ArrowLeft01Icon, exact: true }]
             : []),
         ],
   };
@@ -92,6 +93,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const passwordDialog = useRef<HTMLDialogElement>(null);
   const canChangePassword = me?.role === "client";
 
+  if (location.pathname === "/" || /^\/login\/?$/.test(location.pathname)) {
+    return <PublicLayout>{children}</PublicLayout>;
+  }
+
   const content = shellContent(location.pathname, me);
 
   const sidebar = (
@@ -110,7 +115,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         {content.items.map((n) => {
           // Exact-only for Overview (and the vendor root) so a subpage never
           // lights up its parent. Other items keep the prefix behaviour.
-          const active = n.to === "/" || n.exact
+          const active = n.exact
             ? location.pathname === n.to
             : location.pathname.startsWith(n.to);
           return (

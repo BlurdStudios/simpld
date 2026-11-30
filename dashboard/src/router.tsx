@@ -5,7 +5,6 @@
 // Keep the two route trees in sync when adding a page.
 import {
   Link,
-  Navigate,
   Outlet,
   createRootRoute,
   createRoute,
@@ -16,6 +15,8 @@ import {
 import { AuthProvider, RequireAdmin, RequireAuth, meSession } from "@/lib/session";
 import { DashboardShell } from "@/components/shell";
 import { Landing } from "./routes/index";
+import { Dashboard } from "./routes/dashboard";
+import { Login } from "./routes/login";
 import { SiteOverview } from "./routes/s.$siteId.index";
 import { SiteProduction } from "./routes/s.$siteId.production";
 import { SiteOrders } from "./routes/s.$siteId.orders";
@@ -143,12 +144,13 @@ const siteLoginRoute = createRoute({
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login",
-  validateSearch: (s: Record<string, unknown>) => ({
-    redirect: (s.redirect as string) ?? "/",
-  }),
-  // Legacy entry point. Never points at the vendor login — site users get
-  // the landing page (site-ID login); vendor staff use /admin/login direct.
-  component: () => <Navigate to="/" replace />,
+  component: Login,
+});
+
+const dashboardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/dashboard",
+  component: Dashboard,
 });
 
 const licenceRoute = createRoute({
@@ -156,9 +158,9 @@ const licenceRoute = createRoute({
   path: "/licence",
   beforeLoad: async () => {
     // Licence issuance is a logged-in surface; signed-out visitors land on
-    // the public page (site-ID login), never a vendor form.
+    // the site ID form.
     const me = await meSession();
-    if (!me) throw redirect({ to: "/" });
+    if (!me) throw redirect({ to: "/login" });
   },
   component: () => (
     <RequireAuth>
@@ -172,7 +174,7 @@ const downloadRoute = createRoute({
   path: "/download",
   beforeLoad: async () => {
     const me = await meSession();
-    if (!me) throw redirect({ to: "/" });
+    if (!me) throw redirect({ to: "/login" });
   },
   component: () => (
     <RequireAuth>
@@ -223,6 +225,7 @@ const adminRouteWithChildren = adminRoute.addChildren([adminIndexRoute, adminLog
 
 const routeTree = rootRoute.addChildren([
   landingRoute,
+  dashboardRoute,
   siteRouteWithChildren,
   siteLoginRoute,
   loginRoute,
