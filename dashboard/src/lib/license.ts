@@ -16,6 +16,8 @@
 
 import type { LicencePayload } from "./contract";
 
+export const LICENSE_PUBKEY_B64 = "yfyk2JgxLrFdEd6dy4GgVe5wnEcUeqL1lA5Uc0LCC70=";
+
 export const LICENCE_KEYS = [
   "serial",
   "customer",
@@ -51,6 +53,7 @@ export const EDITION_RULES: Record<string, { stations: number; features: string[
 };
 
 export const LICENCE_MAX_VERSION = "2.x";
+export const LICENCE_GRACE_DAYS = 30;
 
 function addDaysISO(day: string, n: number): string {
   const d = new Date(day + "T00:00:00Z");
@@ -365,8 +368,8 @@ export async function licenceStatus(
     return { state: "ok", reason: "ok", expires: exp, lic };
   }
   const over = Math.round((Date.parse(now) - Date.parse(exp)) / 86400000);
-  if (over <= 30) {
-    return { state: "grace", reason: `expired ${over}d ago — ${30 - over}d grace left, contact admin`, expires: exp, lic };
+  if (over <= LICENCE_GRACE_DAYS) {
+    return { state: "grace", reason: `expired ${over}d ago — ${LICENCE_GRACE_DAYS - over}d grace left, contact admin`, expires: exp, lic };
   }
   return {
     state: "blocked",

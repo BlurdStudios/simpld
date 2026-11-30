@@ -10,5 +10,9 @@ LICENSE_PRIVKEY_B64 = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 # --- first-admin bootstrap token (long random string; rotate after seeding) ---
 ADMIN_SEED_TOKEN = "change-me-to-a-long-random-string"
 
+# --- licence-based sync (optional for local dev) ---
+# Set PUSH_TOKEN_SECRET to a fresh random value, e.g. openssl rand -hex 32.
+# SIMPLD_LICENSE_PUBKEY must match the signing key used for local licences.
+
 # --- legacy push-key map (fallback only; prefer the api_keys table) ---
 # SITE_KEYS = {"demo-site": "dev-key"}

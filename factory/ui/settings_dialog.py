@@ -212,8 +212,7 @@ class SettingsDialog(QDialog):
             from factory import sync as SYNC
             last = SYNC.last_sync()
             if not SYNC.configured():
-                self.s_status.setText("Waiting for the vendor to provision sync "
-                                      "on this PC — nothing to enter here.")
+                self.s_status.setText(SYNC.setup_hint())
             elif last.get("at"):
                 ok = "ok" if last.get("ok") else "failed"
                 self.s_status.setText(f"{last['at']} ({ok})")

@@ -9,13 +9,12 @@ to the vendor-hosted dashboard (see SYNC_CONTRACT.md + dashboard/):
 Config (read per call so key rotation needs no restart):
     SIMPLD_SYNC_URL      override; default is the vendor dashboard (fixed)
     SIMPLD_SYNC_SITE_ID  override; default is the installed licence's site_id
-    SIMPLD_SYNC_KEY      Bearer API key for this site (vendor-provisioned,
-                         never logged, never a UI input)
+    SIMPLD_SYNC_KEY      optional legacy API key (never logged)
 
-Behavior: timeout + key from env, tokens redacted on error. Airplane mode /
+Behavior: exchange the installed licence for a short-lived token. Airplane mode /
 no internet: queue payloads to <app_data>/sync_queue.json, log only, floor
-unaffected. Manual `Sync now` button (SummaryPage) + reuse of the updater
-trigger point call `push_now()` best-effort on internet-available.
+unaffected. The manual Sync now button pushes production data. Licence
+heartbeat and trial requests share the same authentication.
 
 Stdlib only (urllib). No Qt. LAN-safe: reads go through data_access only.
 """
@@ -23,9 +22,14 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+import time
 import urllib.request
 import urllib.error
-from datetime import datetime
+from urllib.parse import urlsplit
+from datetime import datetime, timezone
+
+from .version import VERSION
 
 TIMEOUT = 15.0
 
@@ -34,22 +38,19 @@ TIMEOUT = 15.0
 DEFAULT_SYNC_URL = "https://simpld-dashboard.blurdagency.workers.dev"
 
 
-def _licence_site_id() -> str:
-    """Site ID from the installed licence (the licence IS the verification —
-    it is signature-checked offline; no site-id input anywhere)."""
+def _licence() -> dict | None:
     try:
-        from . import license as _lic
-        st = _lic.license_status()
-        return str(((st or {}).get("lic") or {}).get("site_id") or "").strip()
+        from . import license as lic
+        status = lic.license_status()
+        if status.get("state") in ("ok", "expiring", "grace"):
+            return status.get("lic")
     except Exception:
-        return ""
+        pass
+    return None
 
 
 def _cfg() -> tuple[str, str, str]:
-    """(url, site, key) — env wins, then saved settings, then defaults that
-    need no user input: the vendor dashboard URL is a constant and the site
-    ID comes from the installed licence. The push key is provisioned by the
-    vendor (env or settings) — it is never an input in the UI."""
+    """Environment wins over saved settings and zero-config defaults."""
     url = (os.environ.get("SIMPLD_SYNC_URL") or "").strip()
     site = (os.environ.get("SIMPLD_SYNC_SITE_ID") or "").strip()
     key = (os.environ.get("SIMPLD_SYNC_KEY") or "").strip()
@@ -61,27 +62,29 @@ def _cfg() -> tuple[str, str, str]:
     except Exception:
         pass
     url = (url or DEFAULT_SYNC_URL).rstrip("/")
-    site = site or _licence_site_id()
+    if not site:
+        site = str((_licence() or {}).get("site_id") or "").strip()
+        if not site and key:
+            # A legacy key still works for a locally blocked licence.
+            from . import license as lic
+            try:
+                site = str((lic.license_status().get("lic") or {}).get("site_id") or "").strip()
+            except Exception:
+                pass
     return url, site, key
 
 
 def configured() -> bool:
     url, site, key = _cfg()
-    return bool(url and site and key)
+    return bool(url and site and (key or (_licence() or {}).get("site_id") == site))
 
 
 def setup_hint() -> str:
-    """Operator-facing explanation when this PC has no vendor push key.
-
-    Sync is zero-config by design: the URL is fixed, the site ID comes from
-    the licence, and the vendor provisions the key. Never direct operators
-    to input fields that deliberately do not exist in the UI.
-    """
-    _url, site, _key = _cfg()
+    _, site, _ = _cfg()
     where = f" (site: {site})" if site else ""
-    return ("Sync is not set up on this PC yet" + where + ". Your vendor "
-            "provisions the push key remotely — there is nothing to enter in "
-            "the app. The factory keeps working fully offline.")
+    return ("Dashboard sync needs a valid Simpld licence on this PC" + where
+            + ". Contact your vendor for a licence. There is nothing to enter "
+            "for sync. The factory keeps working fully offline.")
 
 
 def _app_dir() -> str:
@@ -243,23 +246,7 @@ def build_push(day: str | None = None) -> dict:
 
 
 def _post(path: str, payload: dict, timeout: float = TIMEOUT) -> None:
-    url, _site, key = _cfg()
-    req = urllib.request.Request(
-        url + path, data=json.dumps(payload).encode("utf-8"),
-        method="POST", headers={"Content-Type": "application/json",
-                                "Authorization": f"Bearer {key}"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = resp.read(64 * 1024).decode("utf-8", "replace")
-        if resp.status >= 300:
-            raise OSError(f"HTTP {resp.status}: {body[:120]}")
-    except urllib.error.HTTPError as exc:
-        # Key material redacted: report status only.
-        raise OSError(f"HTTP {exc.code} from dashboard push") from None
-    except (urllib.error.URLError, TimeoutError, ConnectionError,
-            OSError) as exc:
-        raise OSError(f"dashboard unreachable ({exc.__class__.__name__})") \
-            from None
+    _post_json(path, payload, timeout, parse_json=False)
 
 
 def _queue(payload: dict) -> None:
@@ -290,7 +277,7 @@ def push_now(day: str | None = None,
     """
     if not configured():
         return {"ok": False, "queued": False,
-                "detail": "sync disabled (set SIMPLD_SYNC_URL/_SITE_ID/_KEY)"}
+                "detail": setup_hint()}
     try:
         push = build_push(day)
     except Exception as exc:
@@ -316,30 +303,121 @@ def push_now(day: str | None = None,
 
 # ---- licence heartbeat, one-time offer install, trial requests -------------
 
-def _post_json(path: str, payload: dict, timeout: float = TIMEOUT) -> dict:
-    """POST and return the parsed JSON reply. Errors are redacted, never raise
-    key material. Raises OSError on any failure (caller decides what to do)."""
-    url, _site, key = _cfg()
-    req = urllib.request.Request(
-        url + path, data=json.dumps(payload).encode("utf-8"),
-        method="POST", headers={"Content-Type": "application/json",
-                                "Authorization": f"Bearer {key}"})
+def _request(url: str, payload: dict, headers: dict, timeout: float) -> bytes:
     try:
+        req = urllib.request.Request(
+            url, data=json.dumps(payload).encode("utf-8"), method="POST",
+            headers={"Content-Type": "application/json", "User-Agent": f"Simpld/{VERSION}"})
+        for name, value in headers.items():
+            req.add_unredirected_header(name, value)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = resp.read(256 * 1024).decode("utf-8", "replace")
-    except urllib.error.HTTPError as exc:
-        try:
-            detail = json.loads(exc.read(4096).decode("utf-8", "replace")).get("error", "")
-        except Exception:
-            detail = ""
-        raise OSError(f"HTTP {exc.code} from dashboard{': ' + str(detail)[:120] if detail else ''}") from None
-    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
+            return resp.read(256 * 1024)
+    except urllib.error.HTTPError:
+        raise
+    except (OSError, ValueError) as exc:
         raise OSError(f"dashboard unreachable ({exc.__class__.__name__})") from None
+
+
+def _json_reply(body: bytes) -> dict:
     try:
-        out = json.loads(body)
+        reply = json.loads(body)
     except ValueError:
         raise OSError("dashboard returned a non-JSON reply") from None
-    return out if isinstance(out, dict) else {}
+    if not isinstance(reply, dict):
+        raise OSError("dashboard returned an invalid reply")
+    return reply
+
+
+def _fresh_token(data: dict) -> str:
+    token = data.get("token")
+    expires_at = data.get("expires_at")
+    if not isinstance(token, str) or not token.startswith("pt1.") or not isinstance(expires_at, str):
+        return ""
+    try:
+        expires = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        if expires.tzinfo and expires.astimezone(timezone.utc).timestamp() > time.time() + 5:
+            return token
+    except (ValueError, OverflowError, OSError):
+        pass
+    return ""
+
+
+def push_token(force: bool = False, *, timeout: float = TIMEOUT,
+               config: tuple[str, str, str] | None = None) -> str:
+    url, site, _ = config or _cfg()
+    licence = _licence()
+    if not licence or licence.get("site_id") != site or not licence.get("serial"):
+        raise OSError(setup_hint())
+    try:
+        secure = urlsplit(url).scheme == "https"
+    except ValueError:
+        secure = False
+    if not secure:
+        raise OSError("dashboard licence exchange requires HTTPS")
+    binding = {"url": url, "site_id": site, "serial": licence["serial"]}
+    path = os.path.join(_app_dir(), "sync_token.json")
+    if not force:
+        try:
+            with open(path, encoding="utf-8") as f:
+                cached = json.load(f)
+            if isinstance(cached, dict) and all(cached.get(name) == value for name, value in binding.items()):
+                token = _fresh_token(cached)
+                if token:
+                    return token
+        except (OSError, ValueError):
+            pass
+    try:
+        reply = _json_reply(_request(url + "/api/auth/push-token",
+                                     {"site_id": site, "licence": licence}, {}, timeout))
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        if exc.code in (404, 405):
+            raise OSError("This dashboard does not support automatic licence sync yet.") from None
+        if exc.code == 503:
+            raise OSError("The dashboard's licence exchange is temporarily unavailable.") from None
+        raise OSError(f"HTTP {exc.code} from dashboard licence exchange") from None
+    token = _fresh_token(reply)
+    if not token or reply.get("ok") is not True:
+        raise OSError("dashboard returned an invalid push token")
+    temp_path = None
+    try:
+        os.makedirs(_app_dir(), exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", dir=_app_dir(), encoding="utf-8", delete=False) as f:
+            temp_path = f.name
+            json.dump({**binding, "token": token, "expires_at": reply["expires_at"]}, f)
+        os.replace(temp_path, path)
+        temp_path = None
+    except OSError:
+        pass
+    finally:
+        if temp_path is not None:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+    return token
+
+
+def _auth_headers(config: tuple[str, str, str], timeout: float, force: bool = False) -> dict:
+    key = config[2] or push_token(force, timeout=timeout, config=config)
+    return {"Authorization": f"Bearer {key}"}
+
+
+def _post_json(path: str, payload: dict, timeout: float = TIMEOUT, *,
+               parse_json: bool = True) -> dict:
+    config = _cfg()
+    url, _, legacy_key = config
+    headers = _auth_headers(config, timeout)
+    for attempt in range(2):
+        try:
+            body = _request(url + path, payload, headers, timeout)
+            return _json_reply(body) if parse_json else {}
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            if exc.code != 401 or legacy_key or attempt:
+                raise OSError(f"HTTP {exc.code} from dashboard") from None
+            headers = _auth_headers(config, timeout, force=True)
+    raise AssertionError("invalid dashboard retry state")
 
 
 def _licence_snapshot() -> dict:

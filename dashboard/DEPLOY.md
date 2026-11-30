@@ -22,10 +22,9 @@ npx wrangler d1 migrations apply simpld-dashboard
 # local dev loop instead: npx wrangler d1 migrations apply simpld-dashboard --local
 ```
 
-Migration source: `dashboard/migrations/0001_init.sql`
-(tables: users, sessions, api_keys, licences, reporter_events, sites).
-The Worker also runs the schema best-effort on the seed path, but the migration
-is authoritative — run it.
+Migration sources live in `dashboard/migrations/`. Apply
+`0006_revoked_licences.sql` before enabling licence-based sync. Migrations are
+authoritative even though the Worker also attempts to initialise the schema.
 
 ## 2. R2 — create bucket (+ optional manual publish)
 
@@ -63,6 +62,9 @@ npx wrangler kv namespace create PUSHES   # paste ids into wrangler.toml
 #   python3 tools/issue_license.py --gen-key   # run in the private repo/offline
 npx wrangler secret put LICENSE_PRIVKEY_B64
 
+# Separate random HMAC secret for the factory push-token exchange:
+openssl rand -hex 32 | npx wrangler secret put PUSH_TOKEN_SECRET
+
 # Long random string gating the one-time first-admin bootstrap:
 npx wrangler secret put ADMIN_SEED_TOKEN
 
@@ -73,7 +75,12 @@ npx wrangler secret put ADMIN_SEED_TOKEN
 Local dev: `cp .dev.vars.example .dev.vars` and fill it in
 (`wrangler dev` reads `.dev.vars`; it is gitignored). The example contains a
 zeroed placeholder key — signing in local dev works, licences it makes verify
-only against a matching throwaway pubkey.
+only against a matching throwaway public key. Set `SIMPLD_LICENSE_PUBKEY` to
+that public key for local token exchange and set a separate random
+`PUSH_TOKEN_SECRET`. The Worker defaults to the factory’s embedded vendor
+public key. Licence exchange requires the D1 binding and an explicit token
+secret. Existing site keys work while the exchange is disabled. Use an HTTPS
+URL when testing the exchange from a factory client.
 
 ## 5. Seed the first vendor admin (one time, then rotate the token)
 
@@ -94,24 +101,25 @@ Verify: log in at `https://<worker>/login` and open `/admin`.
 
 ```bash
 npm run build      # tsc --noEmit + vite build -> ./dist (assets served by Worker)
-npm run smoke      # 11 checks: login, RBAC, issuance round-trip, keys, releases
+npm run smoke      # login, RBAC, licence issuance, sync and releases
 npx wrangler deploy
 ```
 
 ## 7. Operate
 
-- **New site onboarding**: Admin → Users → create client (site_id) → Keys →
-  create key for that user/site (confirm checked; copy the show-once key) →
-  put it in the factory config + hand the client their login.
-- **Rotation**: create a new key for the user (old ones auto-revoke at creation),
-  update the factory, done. Old pushes start `401` immediately.
-- **Freeze a site** (non-payment / incident): Admin → Sites → Freeze = revokes ALL
-  keys for the site (pushes + viewer `401`) and flags it frozen. Cached data stays
-  frozen until retention pruning. Unfreeze clears the flag; issue fresh keys to
-  resume pushes.
-- **Licence for a site**: Licence page → enter Machine ID (packager_fp from the
-  packager About screen) → Issue → Download `license.lic` or copy the key text.
-  The factory accepts the JSON pasted or imported as a file (same bytes).
+- **New site onboarding**. Issue a licence in the portal and install it on the
+  packager. The factory exchanges it over HTTPS when it needs to sync. Share
+  the portal login separately for viewing reports.
+- **Existing licences**. Exchange requires the signed serial to be in the
+  dashboard licence log for its site. For a licence issued outside the portal,
+  have the vendor issue a replacement through the portal.
+- **Freeze a site**. Admin → Sites → Freeze revokes stored API keys and blocks
+  factory writes and token exchange. Unfreeze resumes licence-based sync.
+- **Revoke a licence serial**. Add a row in the D1 `revoked_licences` table with
+  its `serial`, `site_id`, `revoked_at` timestamp and optional `reason`.
+  Subsequent exchanges and requests using tokens for that serial are rejected.
+- **Rotate the signing secret**. Replace `PUSH_TOKEN_SECRET` in the Worker.
+  Factories refresh rejected tokens on their next sync.
 - **Publish an installer**: Admin → Releases → upload `Simpld-Setup-X.Y.Z.exe`
   (+ notes). Downgrades are refused unless forced. Clients download from
   `/download` (login required); the updater SHA-256-verifies before install.

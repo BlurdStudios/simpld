@@ -1,4 +1,4 @@
-// Licence heartbeat + trial requests (factory side, key-bound to site_id).
+// Licence heartbeat and trial requests (factory credentials bound to site_id).
 //
 // POST /api/licence-heartbeat  { site_id, licence?, reporter?, ack_serial? }
 //   Records the licence snapshot, acks a previously delivered offer, and
@@ -9,18 +9,17 @@
 // POST /api/trial-requests/decide (vendor_admin) { id, approve, days? }
 //   Approve issues a fresh trial licence for the site as a new offer.
 
-import { authorizeAsync, type AsyncKeyStore } from "../../lib/auth";
 import { extractSiteLicence } from "../../lib/contract";
 import type { AccountsStore, PublicUser } from "../../lib/db";
 import { issueLicence } from "../../lib/license";
 import { OfferStore } from "../../lib/offers";
-import { json } from "../../lib/portal";
+import { authorizeFactory, json, type FactoryAuthDeps } from "../../lib/portal";
 
 const MAX_TRIAL_REQUEST_DAYS = 90;
 
 export async function handleHeartbeat(
   req: Request,
-  deps: { keys: AsyncKeyStore; accounts: AccountsStore; offers: OfferStore | null }
+  deps: FactoryAuthDeps & { accounts: AccountsStore; offers: OfferStore | null }
 ): Promise<Response> {
   let body: Record<string, unknown>;
   try {
@@ -30,7 +29,7 @@ export async function handleHeartbeat(
   }
   const siteId = typeof body.site_id === "string" ? body.site_id : "";
   if (!siteId) return json({ error: "site_id required" }, 400);
-  const auth = await authorizeAsync(req, siteId, deps.keys);
+  const auth = await authorizeFactory(req, siteId, deps);
   if (!auth.ok) return json({ error: auth.error }, auth.status);
   const at = new Date().toISOString();
   const lic = extractSiteLicence(body);
@@ -55,7 +54,7 @@ export async function handleHeartbeat(
 
 export async function handleTrialRequest(
   req: Request,
-  deps: { keys: AsyncKeyStore; offers: OfferStore | null }
+  deps: FactoryAuthDeps & { offers: OfferStore | null }
 ): Promise<Response> {
   let body: Record<string, unknown>;
   try {
@@ -65,7 +64,7 @@ export async function handleTrialRequest(
   }
   const siteId = typeof body.site_id === "string" ? body.site_id : "";
   if (!siteId) return json({ error: "site_id required" }, 400);
-  const auth = await authorizeAsync(req, siteId, deps.keys);
+  const auth = await authorizeFactory(req, siteId, deps);
   if (!auth.ok) return json({ error: auth.error }, auth.status);
   const days = body.days;
   if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > MAX_TRIAL_REQUEST_DAYS) {

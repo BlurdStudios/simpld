@@ -3,12 +3,14 @@
 // fallback) + session lookup + small response helpers.
 
 import {
+  authorizeAsync,
   clearSessionCookie,
   sessionTokenFrom,
   setSessionCookie,
   type AsyncKeyStore,
   type SessionUser,
 } from "./auth";
+import { verifyPushToken } from "./push-token";
 import { sha256Hex } from "./password";
 import type { AccountsStore, PublicUser } from "./db";
 
@@ -24,7 +26,7 @@ export function needAdmin(): Response {
   return json({ error: "vendor_admin required" }, 403);
 }
 
-/** Push/viewer keys: D1 api_keys (unrevoked) wins; SITE_KEYS env map is fallback. */
+/** Legacy site keys: D1 api_keys (unrevoked) wins; SITE_KEYS env map is fallback. */
 export function compositeKeyStore(
   env: Record<string, string | undefined>,
   accounts: AccountsStore
@@ -46,6 +48,35 @@ export function compositeKeyStore(
       return reverse.get(apiKey) ?? null;
     },
   };
+}
+
+export interface FactoryAuthDeps {
+  keys: AsyncKeyStore;
+  accounts?: AccountsStore;
+  tokenSecret?: string;
+}
+
+export async function authorizeFactory(
+  req: Request, expectedSite: string, deps: FactoryAuthDeps,
+): ReturnType<typeof authorizeAsync> {
+  const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization")?.trim() ?? "")?.[1];
+  if (!bearer?.startsWith("pt1.")) {
+    const auth = await authorizeAsync(req, expectedSite, deps.keys);
+    if (auth.ok && await deps.accounts?.isSiteFrozen(expectedSite)) {
+      return { ok: false, status: 403, error: "site is frozen" };
+    }
+    return auth;
+  }
+  const claims = await verifyPushToken(bearer, deps.tokenSecret ?? "");
+  if (!claims || !deps.accounts) return { ok: false, status: 401, error: "invalid or expired push token" };
+  if (claims.site_id !== expectedSite) return { ok: false, status: 403, error: "token is not authorized for this site" };
+  const [issued, revoked, frozen] = await Promise.all([
+    deps.accounts.licenceForSite(claims.serial, claims.site_id), deps.accounts.isLicenceRevoked(claims.serial),
+    deps.accounts.isSiteFrozen(claims.site_id),
+  ]);
+  if (!issued || revoked) return { ok: false, status: 401, error: "licence not issued or revoked" };
+  if (frozen) return { ok: false, status: 403, error: "site is frozen" };
+  return { ok: true, site_id: claims.site_id };
 }
 
 export async function getSessionUser(req: Request, accounts: AccountsStore): Promise<PublicUser | null> {

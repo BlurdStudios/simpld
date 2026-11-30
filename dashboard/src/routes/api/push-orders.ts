@@ -1,16 +1,16 @@
 // POST /api/push-orders  { site_id, orders, stock_counts, reporter?, stations? }
 // Shared handler used by the Worker entry (and documented for factory/sync.py).
-// Auth: Authorization: Bearer <API_KEY> or X-Site-Key header, bound to site_id.
+// Auth: factory token or legacy site key, bound to site_id.
 // v2: optional `reporter` / `stations[]` persisted for the admin Sites view.
 
-import { authorizeAsync, type AsyncKeyStore } from "../../lib/auth";
+import { authorizeFactory, type FactoryAuthDeps } from "../../lib/portal";
 import { extractReporter, extractStations, validateOrdersPayload } from "../../lib/contract";
 import type { OrderProgress, StockCounts } from "../../lib/contract";
 import type { PushStore, ReporterLog } from "../../lib/store";
 
 export async function handlePushOrders(
   req: Request,
-  deps: { keys: AsyncKeyStore; store: PushStore; reporters: ReporterLog }
+  deps: FactoryAuthDeps & { store: PushStore; reporters: ReporterLog }
 ): Promise<Response> {
   let body: unknown;
   try {
@@ -22,7 +22,7 @@ export async function handlePushOrders(
   if (typeof b.site_id !== "string" || !b.site_id) {
     return Response.json({ error: "site_id required" }, { status: 400 });
   }
-  const auth = await authorizeAsync(req, b.site_id, deps.keys);
+  const auth = await authorizeFactory(req, b.site_id, deps);
   if (!auth.ok) return Response.json({ error: auth.error }, { status: auth.status });
   if (!validateOrdersPayload(body)) {
     return Response.json({ error: "invalid orders/stock_counts shape (see SYNC_CONTRACT.md v2)" }, { status: 400 });

@@ -138,6 +138,12 @@ CREATE TABLE IF NOT EXISTS sites (
   last_reporter_fp TEXT,
   frozen INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS revoked_licences (
+  serial TEXT PRIMARY KEY,
+  site_id TEXT NOT NULL,
+  revoked_at TEXT NOT NULL,
+  reason TEXT
+);
 CREATE TABLE IF NOT EXISTS site_licences (
   site_id TEXT PRIMARY KEY,
   edition TEXT NOT NULL DEFAULT '',
@@ -235,6 +241,9 @@ export interface AccountsStore {
   reporterHistory(siteId: string, limit?: number): Promise<ReporterEvent[]>;
   sitesOverview(): Promise<SiteOverview[]>;
   setSiteFrozen(siteId: string, frozen: boolean): Promise<void>;
+  isSiteFrozen(siteId: string): Promise<boolean>;
+  licenceForSite(serial: string, siteId: string): Promise<LicenceLogRow | null>;
+  isLicenceRevoked(serial: string): Promise<boolean>;
   logLicence(row: Omit<LicenceLogRow, "id" | "created_at">): Promise<LicenceLogRow>;
   listLicences(siteId?: string): Promise<LicenceLogRow[]>;
   upsertSiteLicence(row: SiteLicenceRow): Promise<void>;
@@ -495,6 +504,20 @@ export class D1AccountsStore implements AccountsStore {
       .run();
   }
 
+  async isSiteFrozen(siteId: string): Promise<boolean> {
+    const row = await this.db.prepare("SELECT frozen FROM sites WHERE site_id=?").bind(siteId).first<{ frozen: number }>();
+    return row?.frozen === 1;
+  }
+
+  licenceForSite(serial: string, siteId: string): Promise<LicenceLogRow | null> {
+    return this.db.prepare("SELECT * FROM licences WHERE serial=? AND site_id=?")
+      .bind(serial, siteId).first<LicenceLogRow>();
+  }
+
+  async isLicenceRevoked(serial: string): Promise<boolean> {
+    return !!(await this.db.prepare("SELECT serial FROM revoked_licences WHERE serial=?").bind(serial).first());
+  }
+
   async logLicence(row: Omit<LicenceLogRow, "id" | "created_at">): Promise<LicenceLogRow> {
     const full: LicenceLogRow = { ...row, id: newId("lic"), created_at: nowIso() };
     await this.db
@@ -539,6 +562,7 @@ class MemoryD1 implements D1Like {
     sessions: [],
     api_keys: [],
     licences: [],
+    revoked_licences: [],
     reporter_events: [],
     sites: [],
     site_licences: [],
@@ -615,6 +639,12 @@ class MemoryD1 implements D1Like {
             }
             return [...m].map(([site_id, s]) => ({ site_id, n: s.size })) as unknown as T[];
           }
+          if (q === "SELECT frozen FROM sites WHERE site_id=?")
+            return t.sites.filter((row) => row.site_id === params[0]) as unknown as T[];
+          if (q === "SELECT * FROM licences WHERE serial=? AND site_id=?")
+            return t.licences.filter((row) => row.serial === params[0] && row.site_id === params[1]) as unknown as T[];
+          if (q === "SELECT serial FROM revoked_licences WHERE serial=?")
+            return t.revoked_licences.filter((row) => row.serial === params[0]) as unknown as T[];
           if (q.startsWith("SELECT * FROM licences WHERE site_id=?"))
             return t.reporter_events.length >= 0
               ? (t.licences.filter((l) => l.site_id === params[0]) as unknown as T[])

@@ -897,3 +897,76 @@ test("onboarding: legacy client (pre-OTP account) — admin sets the password th
   assert.equal((await r.json()).user.site_id, "old-site");
 });
 
+
+test("push token: signature, expiry, signing key and issue time are checked", async () => {
+  const { issuePushToken, verifyPushToken } = await import("../src/lib/push-token");
+  const secret = "test-only-random-push-token-secret";
+  const { token, expires_at } = await issuePushToken("site", "serial", secret, 100);
+  const claims = await verifyPushToken(token, secret, 100);
+  assert.deepEqual(claims, { v: 1, site_id: "site", serial: "serial", iat: 100, exp: 3700 });
+  assert.equal(expires_at, new Date(3700_000).toISOString());
+  assert.equal(await verifyPushToken(token, secret, 99), null);
+  assert.equal(await verifyPushToken(token, secret, 3700), null);
+  assert.equal(await verifyPushToken(token, "different-secret", 100), null);
+  assert.equal(await verifyPushToken(token, "", 100), null);
+  const [version, payload, signature] = token.split(".");
+  const tampered = (signature[0] === "A" ? "B" : "A") + signature.slice(1);
+  assert.equal(await verifyPushToken(`${version}.${payload}.${tampered}`, secret, 100), null);
+  await assert.rejects(issuePushToken("site", "serial", ""));
+});
+
+test("factory licence exchange and push enforce issuance, site, scope, freeze and revocation", async () => {
+  const { env, accounts, adminCookie } = await onboardEnv();
+  const r = await issueViaApi(env, adminCookie, "licence-push");
+  assert.equal(r.status, 201);
+  const { licence } = await r.json();
+  const exchange = (lic: unknown, site = licence.site_id) => worker.fetch(req("/api/auth/push-token", {
+    method: "POST", body: JSON.stringify({ site_id: site, licence: lic }),
+  }), env);
+  const post = (path: string, token: string, body: unknown) => worker.fetch(req(path, {
+    method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body),
+  }), env);
+  assert.equal((await exchange(licence)).status, 503);
+  env.PUSH_TOKEN_SECRET = "worker-test-only-push-token-secret";
+  env.SIMPLD_LICENSE_PUBKEY = TEST_PUB_B64;
+  assert.equal((await exchange(licence, "other-site")).status, 403);
+  assert.equal((await exchange({ ...licence, sig: "bad-signature" })).status, 401);
+  const unissued = await issueLicence({ ...licence, serial: "unissued-serial" }, TEST_PRIV_B64);
+  assert.equal((await exchange(unissued)).status, 401);
+  const blocked = await issueLicence({ ...licence, issued: "2020-01-01", expires: "2020-02-01" }, TEST_PRIV_B64);
+  assert.equal((await exchange(blocked)).status, 401);
+  const future = await issueLicence({ ...licence, issued: "2099-01-01", expires: "2099-02-01" }, TEST_PRIV_B64);
+  assert.equal((await exchange(future)).status, 401);
+
+  const exchanged = await exchange(licence);
+  assert.equal(exchanged.status, 200);
+  assert.equal(exchanged.headers.get("Cache-Control"), "no-store");
+  const { token } = await exchanged.json();
+  assert.equal((await post("/api/push-day", token, dayBody(licence.site_id))).status, 200);
+  assert.equal((await post("/api/push-orders", token, {
+    site_id: licence.site_id, orders: [], stock_counts: { raw_rolls: 0, packed_cartons: 0, dispatched_cartons: 0 },
+  })).status, 200);
+  assert.equal((await post("/api/licence-heartbeat", token, { site_id: licence.site_id })).status, 200);
+  assert.equal((await post("/api/trial-request", token, { site_id: licence.site_id, days: 3 })).status, 201);
+  assert.equal((await post("/api/push-day", token, dayBody("other-site"))).status, 403);
+  const signingSecret = env.PUSH_TOKEN_SECRET;
+  delete env.PUSH_TOKEN_SECRET;
+  assert.equal((await post("/api/push-day", token, dayBody(licence.site_id))).status, 401);
+  env.PUSH_TOKEN_SECRET = signingSecret;
+  assert.equal((await worker.fetch(req(`/api/s/${licence.site_id}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }), env)).status, 401);
+
+  env.SITE_KEYS = JSON.stringify({ [licence.site_id]: "legacy-test-key" });
+  assert.equal((await post("/api/push-day", "legacy-test-key", dayBody(licence.site_id))).status, 200);
+  await accounts.setSiteFrozen(licence.site_id, true);
+  assert.equal((await exchange(licence)).status, 403);
+  assert.equal((await post("/api/push-day", token, dayBody(licence.site_id))).status, 403);
+  assert.equal((await post("/api/push-day", "legacy-test-key", dayBody(licence.site_id))).status, 403);
+  await accounts.setSiteFrozen(licence.site_id, false);
+  await (env.DB as D1Like).prepare("INSERT INTO revoked_licences(serial,site_id,revoked_at) VALUES(?,?,?)")
+    .bind(licence.serial, licence.site_id, new Date().toISOString()).run();
+  assert.equal((await exchange(licence)).status, 401);
+  assert.equal((await post("/api/push-day", token, dayBody(licence.site_id))).status, 401);
+  assert.equal((await post("/api/push-day", "legacy-test-key", dayBody(licence.site_id))).status, 200);
+});

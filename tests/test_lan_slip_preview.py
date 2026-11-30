@@ -10,6 +10,7 @@ the office print call only.
 Never touches production data/factory.db or the project dev server.
 """
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -197,9 +198,8 @@ def test_lan_slip_preview_uses_server_snapshot_no_local_db(lan):
                 assert r["roll_label"] in txt, r["roll_label"]
             for b in boxes:
                 assert DB.bare_carton_no(b["carton_no"]) in txt, b["carton_no"]
-            assert "Reel totals" in txt and "Box totals" in txt
-            assert "Legacy box totals" in txt
-            assert "Total boxes" in txt
+            assert re.search(rf"Total reels\s+{len(reels)}\b", txt)
+            assert re.search(rf"Total boxes\s+{len(boxes)}\b", txt)
             assert txt.count("Page Nos.:") == len(pages)
             assert not os.path.exists(sentinel), \
                 "LAN mode must not create a local DB file"

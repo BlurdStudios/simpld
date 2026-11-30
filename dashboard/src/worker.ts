@@ -3,8 +3,8 @@
 // POSTs cached payloads here; viewers only read what was pushed.
 //
 // Routes (see SYNC_CONTRACT.md v2):
-//   POST /api/push-day, POST /api/push-orders (factory, key-bound to site_id;
-//        keys resolve from the D1 api_keys table, SITE_KEYS env map fallback)
+//   POST /api/auth/push-token (exchange a signed licence for a site-bound token)
+//   POST /api/push-day, POST /api/push-orders (factory, token or legacy site key)
 //   GET  /api/s/:siteId          (viewer data; portal session only —
 //        clients see their own site, admins any site; no ?key=/viewer keys)
 //   POST /api/auth/login|logout, GET /api/auth/me
@@ -22,6 +22,7 @@ import { canAccessSite } from "./lib/auth";
 import { compositeKeyStore, getSessionUser, json, needAdmin, needAuth } from "./lib/portal";
 import { reportersForEnv, storeForEnv } from "./lib/store";
 import { handlePushDay } from "./routes/api/push-day";
+import { handlePushToken } from "./routes/api/push-token";
 import { handlePushOrders } from "./routes/api/push-orders";
 import { handleLogin, handleLogout, handleMe } from "./routes/api/auth";
 import { handleSeed } from "./routes/api/admin-seed";
@@ -88,25 +89,32 @@ export default {
     const accounts = accountsForEnv(env as Record<string, unknown>);
     const keys = compositeKeyStore(env, accounts);
 
+    const tokenSecret = env.DB ? env.PUSH_TOKEN_SECRET?.trim() ?? "" : "";
+    const factoryAuth = { keys, accounts, tokenSecret };
+    if (req.method === "POST" && path === "/api/auth/push-token") {
+      await ensureSchema(env, accounts);
+      return handlePushToken(req, accounts, tokenSecret, env.SIMPLD_LICENSE_PUBKEY?.trim() || undefined);
+    }
+
     if (req.method === "POST" && path === "/api/push-day") {
       const store = storeForEnv(env as Record<string, unknown>);
       const reporters = reportersForEnv(env as Record<string, unknown>, accounts);
       await ensureSchema(env, accounts);
-      return handlePushDay(req, { keys, store, reporters, accounts });
+      return handlePushDay(req, { ...factoryAuth, store, reporters });
     }
     if (req.method === "POST" && path === "/api/push-orders") {
       const store = storeForEnv(env as Record<string, unknown>);
       const reporters = reportersForEnv(env as Record<string, unknown>, accounts);
       await ensureSchema(env, accounts);
-      return handlePushOrders(req, { keys, store, reporters });
+      return handlePushOrders(req, { ...factoryAuth, store, reporters });
     }
 
     if (req.method === "POST" && (path === "/api/licence-heartbeat" || path === "/api/trial-request")) {
       await ensureSchema(env, accounts);
       const d1 = (env as unknown as { DB?: D1Like }).DB;
       const offers = d1 ? new OfferStore(d1) : null;
-      if (path === "/api/licence-heartbeat") return handleHeartbeat(req, { keys, accounts, offers });
-      return handleTrialRequest(req, { keys, offers });
+      if (path === "/api/licence-heartbeat") return handleHeartbeat(req, { ...factoryAuth, offers });
+      return handleTrialRequest(req, { ...factoryAuth, offers });
     }
 
     if (req.method === "POST" && path === "/api/auth/login") {
