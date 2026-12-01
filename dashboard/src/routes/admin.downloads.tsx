@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { ReleaseManifest } from "@/lib/contract";
 import { RequireAuth, useAuth } from "@/lib/session";
 
-export const Route = createFileRoute("/download")({
+export const Route = createFileRoute("/admin/downloads")({
   component: () => (
     <RequireAuth>
       <Downloads />

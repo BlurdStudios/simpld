@@ -43,11 +43,11 @@ function vendorContent(me: { role: string } | null | undefined): ShellContent {
   return {
     brand: { title: "Simpl'd Vendor", subtitle: "factory portal" },
     items: [
-      { to: "/dashboard", label: "Overview", icon: DashboardSquare01Icon, exact: true },
-      ...(me ? [{ to: "/licence", label: "Licence", icon: Key01Icon }] : []),
-      ...(me ? [{ to: "/download", label: "Downloads", icon: Download01Icon }] : []),
+      { to: "/admin/overview", label: "Overview", icon: DashboardSquare01Icon, exact: true },
+      ...(me ? [{ to: "/admin/license", label: "Licence", icon: Key01Icon }] : []),
+      ...(me ? [{ to: "/admin/downloads", label: "Downloads", icon: Download01Icon }] : []),
       ...(me?.role === "vendor_admin"
-        ? [{ to: "/admin", label: "Admin", icon: Shield01Icon }]
+        ? [{ to: "/admin/manage", label: "Manage", icon: Shield01Icon }]
         : []),
     ],
   };
@@ -69,7 +69,7 @@ function customerContent(siteId: string, onLogin: boolean, me: { role: string } 
           { to: `${base}/downloads`, label: "Downloads", icon: Download01Icon },
           // A vendor admin previewing a customer's site gets a way back.
           ...(me?.role === "vendor_admin"
-            ? [{ to: "/dashboard", label: "Vendor portal", icon: ArrowLeft01Icon, exact: true }]
+            ? [{ to: "/admin/overview", label: "Vendor portal", icon: ArrowLeft01Icon, exact: true }]
             : []),
         ],
   };
@@ -81,7 +81,7 @@ function shellContent(pathname: string, me: { role: string } | null | undefined)
   const siteMatch = /^\/s\/([^/]+)(\/.*)?$/.exec(pathname);
   if (siteMatch) {
     const siteId = decodeURIComponent(siteMatch[1]);
-    return customerContent(siteId, /^\/login\/?$/.test(siteMatch[2] ?? ""), me);
+    return customerContent(siteId, /^\/s\/?$/.test(siteMatch[2] ?? ""), me);
   }
   return vendorContent(me);
 }
@@ -93,7 +93,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const passwordDialog = useRef<HTMLDialogElement>(null);
   const canChangePassword = me?.role === "client";
 
-  if (location.pathname === "/" || /^\/login\/?$/.test(location.pathname)) {
+  if (location.pathname === "/" || /^\/s\/?$/.test(location.pathname)) {
     return <PublicLayout>{children}</PublicLayout>;
   }
 

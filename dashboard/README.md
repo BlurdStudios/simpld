@@ -47,16 +47,19 @@ npm run deploy     # wrangler deploy (set D1/KV/R2 ids + secrets first)
 
 ## Routes
 
-- `/` — site picker / landing.
+- `/` — public landing page.
+- `/s` — site picker.
 - `/s/<site_id>` — read-only viewer: yesterday + today production, orders
   loaded/target, stock counts. A portal session grants access to the client’s
   site or to any site for a vendor admin.
-- `/login` — vendor-provisioned account login (no self-registration).
-- `/licence` — issue a signed `.lic` for a Machine ID; download the file or copy
+- `/s/<site_id>/login` — customer login with Site ID and password.
+- `/admin/login` — vendor sign-in.
+- `/admin/license` — issue a signed `.lic` for a Machine ID; download the file or copy
   the key text (same bytes — paste or import on the packager).
-- `/download` — installer list with SHA-256 (login required, R2-backed).
-- `/admin` — vendor_admin only: users, API keys (show-once), sites + freeze,
-  licences log, release upload.
+- `/admin/downloads` and `/s/<site_id>/downloads` — installer lists with SHA-256.
+- `/admin/manage` — vendor administration for users, API keys, sites, existing
+  licences, and release uploads. `/admin` redirects here.
+- `/admin/overview` — vendor overview.
 - `POST /api/auth/push-token` exchanges a signed licence for a factory token
   valid for up to one hour. The exchange returns 503 when the signing secret
   or D1 binding is missing.

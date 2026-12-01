@@ -677,6 +677,33 @@ test("trial: request (site key) -> approve (admin) -> heartbeat offer -> ack", a
   // 6) the factory acks; the offer is consumed (one-time delivery)
   r = await keyReq("/api/licence-heartbeat", { site_id: "site-a", ack_serial: approved.serial });
   assert.equal((await r.json()).offer, null);
+
+  // Leave a Pro offer unclaimed, then downgrade before the factory checks in.
+  const renew = (serial: string, edition: string) => worker.fetch(
+    req("/api/licenses/renew", {
+      method: "POST",
+      cookie: adminCookie,
+      body: JSON.stringify({ serial, edition, ...(edition === "trial" ? { trial_days: 10 } : {}) }),
+    }),
+    env
+  );
+  r = await renew(approved.serial, "pro");
+  assert.equal(r.status, 201);
+  const pro = (await r.json()).licence;
+  r = await renew(pro.serial, "trial");
+  assert.equal(r.status, 201);
+  const trial = (await r.json()).licence;
+  assert.equal(trial.edition, "trial");
+
+  r = await worker.fetch(req("/api/licenses", { cookie: adminCookie }), env);
+  assert.equal((await r.json()).licences[0].serial, trial.serial);
+  r = await keyReq("/api/licence-heartbeat", { site_id: "site-a" });
+  const downgrade = (await r.json()).offer;
+  assert.equal(downgrade.serial, trial.serial);
+  assert.equal(downgrade.licence.edition, "trial");
+  assert.equal((await verifyLicence(downgrade.licence, { pubkeyB64: TEST_PUB_B64 })).ok, true);
+  r = await keyReq("/api/licence-heartbeat", { site_id: "site-a", ack_serial: trial.serial });
+  assert.equal((await r.json()).offer, null);
 });
 
 test("onboarding: slugify + suggestions + bloom pre-check", async () => {

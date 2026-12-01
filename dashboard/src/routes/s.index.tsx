@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/lib/session";
 
-export const Route = createFileRoute("/login")({ component: Login });
+export const Route = createFileRoute("/s/")({ component: Login });
 
 export function Login() {
   const { me } = useAuth();
@@ -14,7 +14,10 @@ export function Login() {
   const [siteId, setSiteId] = useState("");
 
   if (me === undefined) return null;
-  if (me) return <Navigate to="/dashboard" replace />;
+  if (me?.role === "client" && me.site_id) {
+    return <Navigate to="/s/$siteId" params={{ siteId: me.site_id }} replace />;
+  }
+  if (me?.role === "vendor_admin") return <Navigate to="/admin/overview" replace />;
 
   return (
     <main className="mx-auto flex min-h-[65vh] max-w-md flex-col justify-center px-5 py-12">

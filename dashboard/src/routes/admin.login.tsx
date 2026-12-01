@@ -39,7 +39,13 @@ export function AdminLogin() {
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error ?? `login failed (${res.status})`);
       await refresh();
-      navigate({ to: redirect && redirect.startsWith("/") ? redirect : "/" });
+      if (data.user?.role === "client" && data.user.site_id) {
+        await navigate({ to: "/s/$siteId", params: { siteId: data.user.site_id }, replace: true });
+      } else if (redirect && /^\/admin\/(?:manage|license|downloads|overview)\/?(?:[?#]|$)/.test(redirect)) {
+        await navigate({ href: redirect, replace: true });
+      } else {
+        await navigate({ to: "/admin/manage", replace: true });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "login failed");
     } finally {

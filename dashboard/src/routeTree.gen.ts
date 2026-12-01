@@ -11,12 +11,12 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
-import { Route as DashboardRouteImport } from './routes/dashboard'
-import { Route as DownloadRouteImport } from './routes/download'
-import { Route as LicenceRouteImport } from './routes/licence'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as AdminIndexRouteImport } from './routes/admin.index'
+import { Route as AdminDownloadsRouteImport } from './routes/admin.downloads'
+import { Route as AdminLicenseRouteImport } from './routes/admin.license'
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
+import { Route as AdminManageRouteImport } from './routes/admin.manage'
+import { Route as AdminOverviewRouteImport } from './routes/admin.overview'
+import { Route as SIndexRouteImport } from './routes/s.index'
 import { Route as SSiteIdRouteImport } from './routes/s.$siteId'
 import { Route as SSiteIdIndexRouteImport } from './routes/s.$siteId.index'
 import { Route as SSiteIdDownloadsRouteImport } from './routes/s.$siteId.downloads'
@@ -36,35 +36,35 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
-const DashboardRoute = DashboardRouteImport.update({
-  id: '/dashboard',
-  path: '/dashboard',
-  getParentRoute: () => rootRouteImport,
+const AdminDownloadsRoute = AdminDownloadsRouteImport.update({
+  id: '/downloads',
+  path: '/downloads',
+  getParentRoute: () => AdminRoute,
 } as any)
-const DownloadRoute = DownloadRouteImport.update({
-  id: '/download',
-  path: '/download',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LicenceRoute = LicenceRouteImport.update({
-  id: '/licence',
-  path: '/licence',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AdminIndexRoute = AdminIndexRouteImport.update({
-  id: '/',
-  path: '/',
+const AdminLicenseRoute = AdminLicenseRouteImport.update({
+  id: '/license',
+  path: '/license',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminLoginRoute = AdminLoginRouteImport.update({
   id: '/login',
   path: '/login',
   getParentRoute: () => AdminRoute,
+} as any)
+const AdminManageRoute = AdminManageRouteImport.update({
+  id: '/manage',
+  path: '/manage',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminOverviewRoute = AdminOverviewRouteImport.update({
+  id: '/overview',
+  path: '/overview',
+  getParentRoute: () => AdminRoute,
+} as any)
+const SIndexRoute = SIndexRouteImport.update({
+  id: '/s/',
+  path: '/s/',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const SSiteIdRoute = SSiteIdRouteImport.update({
   id: '/s/$siteId',
@@ -110,13 +110,13 @@ const SSiteIdStockRoute = SSiteIdStockRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
-  '/dashboard': typeof DashboardRoute
-  '/download': typeof DownloadRoute
-  '/licence': typeof LicenceRoute
-  '/login': typeof LoginRoute
+  '/admin/downloads': typeof AdminDownloadsRoute
+  '/admin/license': typeof AdminLicenseRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/manage': typeof AdminManageRoute
+  '/admin/overview': typeof AdminOverviewRoute
   '/s/$siteId': typeof SSiteIdRouteWithChildren
-  '/admin/': typeof AdminIndexRoute
+  '/s/': typeof SIndexRoute
   '/s/$siteId/downloads': typeof SSiteIdDownloadsRoute
   '/s/$siteId/licence': typeof SSiteIdLicenceRoute
   '/s/$siteId/login': typeof SSiteIdLoginRoute
@@ -127,12 +127,13 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/dashboard': typeof DashboardRoute
-  '/download': typeof DownloadRoute
-  '/licence': typeof LicenceRoute
-  '/login': typeof LoginRoute
+  '/admin': typeof AdminRouteWithChildren
+  '/admin/downloads': typeof AdminDownloadsRoute
+  '/admin/license': typeof AdminLicenseRoute
   '/admin/login': typeof AdminLoginRoute
-  '/admin': typeof AdminIndexRoute
+  '/admin/manage': typeof AdminManageRoute
+  '/admin/overview': typeof AdminOverviewRoute
+  '/s': typeof SIndexRoute
   '/s/$siteId/downloads': typeof SSiteIdDownloadsRoute
   '/s/$siteId/licence': typeof SSiteIdLicenceRoute
   '/s/$siteId/login': typeof SSiteIdLoginRoute
@@ -145,13 +146,13 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
-  '/dashboard': typeof DashboardRoute
-  '/download': typeof DownloadRoute
-  '/licence': typeof LicenceRoute
-  '/login': typeof LoginRoute
+  '/admin/downloads': typeof AdminDownloadsRoute
+  '/admin/license': typeof AdminLicenseRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/manage': typeof AdminManageRoute
+  '/admin/overview': typeof AdminOverviewRoute
   '/s/$siteId': typeof SSiteIdRouteWithChildren
-  '/admin/': typeof AdminIndexRoute
+  '/s/': typeof SIndexRoute
   '/s/$siteId/downloads': typeof SSiteIdDownloadsRoute
   '/s/$siteId/licence': typeof SSiteIdLicenceRoute
   '/s/$siteId/login': typeof SSiteIdLoginRoute
@@ -165,13 +166,13 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin'
-    | '/dashboard'
-    | '/download'
-    | '/licence'
-    | '/login'
+    | '/admin/downloads'
+    | '/admin/license'
     | '/admin/login'
+    | '/admin/manage'
+    | '/admin/overview'
     | '/s/$siteId'
-    | '/admin/'
+    | '/s/'
     | '/s/$siteId/downloads'
     | '/s/$siteId/licence'
     | '/s/$siteId/login'
@@ -182,12 +183,13 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/dashboard'
-    | '/download'
-    | '/licence'
-    | '/login'
-    | '/admin/login'
     | '/admin'
+    | '/admin/downloads'
+    | '/admin/license'
+    | '/admin/login'
+    | '/admin/manage'
+    | '/admin/overview'
+    | '/s'
     | '/s/$siteId/downloads'
     | '/s/$siteId/licence'
     | '/s/$siteId/login'
@@ -199,13 +201,13 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/admin'
-    | '/dashboard'
-    | '/download'
-    | '/licence'
-    | '/login'
+    | '/admin/downloads'
+    | '/admin/license'
     | '/admin/login'
+    | '/admin/manage'
+    | '/admin/overview'
     | '/s/$siteId'
-    | '/admin/'
+    | '/s/'
     | '/s/$siteId/downloads'
     | '/s/$siteId/licence'
     | '/s/$siteId/login'
@@ -218,11 +220,8 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRouteWithChildren
-  DashboardRoute: typeof DashboardRoute
-  DownloadRoute: typeof DownloadRoute
-  LicenceRoute: typeof LicenceRoute
-  LoginRoute: typeof LoginRoute
   SSiteIdRoute: typeof SSiteIdRouteWithChildren
+  SIndexRoute: typeof SIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -241,39 +240,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/dashboard': {
-      id: '/dashboard'
-      path: '/dashboard'
-      fullPath: '/dashboard'
-      preLoaderRoute: typeof DashboardRouteImport
-      parentRoute: typeof rootRouteImport
+    '/admin/downloads': {
+      id: '/admin/downloads'
+      path: '/downloads'
+      fullPath: '/admin/downloads'
+      preLoaderRoute: typeof AdminDownloadsRouteImport
+      parentRoute: typeof AdminRoute
     }
-    '/download': {
-      id: '/download'
-      path: '/download'
-      fullPath: '/download'
-      preLoaderRoute: typeof DownloadRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/licence': {
-      id: '/licence'
-      path: '/licence'
-      fullPath: '/licence'
-      preLoaderRoute: typeof LicenceRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/admin/': {
-      id: '/admin/'
-      path: '/'
-      fullPath: '/admin/'
-      preLoaderRoute: typeof AdminIndexRouteImport
+    '/admin/license': {
+      id: '/admin/license'
+      path: '/license'
+      fullPath: '/admin/license'
+      preLoaderRoute: typeof AdminLicenseRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/login': {
@@ -282,6 +260,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/login'
       preLoaderRoute: typeof AdminLoginRouteImport
       parentRoute: typeof AdminRoute
+    }
+    '/admin/manage': {
+      id: '/admin/manage'
+      path: '/manage'
+      fullPath: '/admin/manage'
+      preLoaderRoute: typeof AdminManageRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/overview': {
+      id: '/admin/overview'
+      path: '/overview'
+      fullPath: '/admin/overview'
+      preLoaderRoute: typeof AdminOverviewRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/s/': {
+      id: '/s/'
+      path: '/s'
+      fullPath: '/s/'
+      preLoaderRoute: typeof SIndexRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/s/$siteId': {
       id: '/s/$siteId'
@@ -343,13 +342,19 @@ declare module '@tanstack/react-router' {
 }
 
 interface AdminRouteChildren {
+  AdminDownloadsRoute: typeof AdminDownloadsRoute
+  AdminLicenseRoute: typeof AdminLicenseRoute
   AdminLoginRoute: typeof AdminLoginRoute
-  AdminIndexRoute: typeof AdminIndexRoute
+  AdminManageRoute: typeof AdminManageRoute
+  AdminOverviewRoute: typeof AdminOverviewRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
+  AdminDownloadsRoute: AdminDownloadsRoute,
+  AdminLicenseRoute: AdminLicenseRoute,
   AdminLoginRoute: AdminLoginRoute,
-  AdminIndexRoute: AdminIndexRoute,
+  AdminManageRoute: AdminManageRoute,
+  AdminOverviewRoute: AdminOverviewRoute,
 }
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
@@ -380,11 +385,8 @@ const SSiteIdRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRouteWithChildren,
-  DashboardRoute: DashboardRoute,
-  DownloadRoute: DownloadRoute,
-  LicenceRoute: LicenceRoute,
-  LoginRoute: LoginRoute,
   SSiteIdRoute: SSiteIdRouteWithChildren,
+  SIndexRoute: SIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

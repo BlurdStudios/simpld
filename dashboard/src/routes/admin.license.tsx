@@ -6,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { slugifySiteId } from "@/lib/site-id";
 import { RequireAuth, useAuth } from "@/lib/session";
 
-export const Route = createFileRoute("/licence")({
+export const Route = createFileRoute("/admin/license")({
   component: () => (
     <RequireAuth>
       <Licence />
@@ -181,7 +182,10 @@ export function Licence() {
         }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error ?? `issuance failed (${res.status})`);
+      if (!res.ok) {
+        const suggestions = Array.isArray(data?.suggestions) ? `: try ${data.suggestions.join(", ")}` : "";
+        throw new Error(`${data?.error ?? `issuance failed (${res.status})`}${suggestions}`);
+      }
       const text = JSON.stringify(data.licence);
       setLicence(text);
       setOnboard(data.client ?? null);
@@ -242,13 +246,25 @@ export function Licence() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-2">
                 <Label htmlFor="lic-site">Site ID</Label>
-                <Input
-                  id="lic-site"
-                  placeholder="e.g. vasavi-f1"
-                  value={lockedSite || siteId}
-                  disabled={lockedSite !== null}
-                  onChange={(e) => setSiteId(e.target.value)}
-                />
+                <div className="flex gap-2">
+                  <Input
+                    id="lic-site"
+                    placeholder="e.g. vasavi-f1"
+                    value={lockedSite || siteId}
+                    disabled={lockedSite !== null}
+                    onChange={(e) => setSiteId(e.target.value)}
+                  />
+                  {me?.role === "vendor_admin" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!slugifySiteId(customer)}
+                      onClick={() => setSiteId(slugifySiteId(customer))}
+                    >
+                      Slug it
+                    </Button>
+                  )}
+                </div>
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="lic-customer">Customer name</Label>

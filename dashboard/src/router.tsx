@@ -1,8 +1,4 @@
-// Code-based router (works with or without the TanStack codegen plugin).
-// File-based routes in src/routes/* remain the canonical layout: when
-// @tanstack/router-plugin runs, it regenerates routeTree.gen.ts and main.tsx
-// prefers it. This fallback keeps `npm run dev` working offline/from scratch.
-// Keep the two route trees in sync when adding a page.
+// The SPA uses this code-based route tree. Route components live in src/routes.
 import {
   Link,
   Outlet,
@@ -12,22 +8,22 @@ import {
   redirect,
   useParams,
 } from "@tanstack/react-router";
-import { AuthProvider, RequireAdmin, RequireAuth, meSession } from "@/lib/session";
+import { AuthProvider, RequireAdmin, meSession } from "@/lib/session";
 import { DashboardShell } from "@/components/shell";
 import { Landing } from "./routes/index";
-import { Dashboard } from "./routes/dashboard";
-import { Login } from "./routes/login";
+import { Dashboard } from "./routes/admin.overview";
+import { Login } from "./routes/s.index";
 import { SiteOverview } from "./routes/s.$siteId.index";
 import { SiteProduction } from "./routes/s.$siteId.production";
 import { SiteOrders } from "./routes/s.$siteId.orders";
 import { SiteStock } from "./routes/s.$siteId.stock";
 import { SiteLicence } from "./routes/s.$siteId.licence";
 import { SiteDownloads } from "./routes/s.$siteId.downloads";
-import { SiteLogin } from "./routes/s.$siteId.login";
+import { SiteLogin, validateSiteLoginSearch } from "./routes/s.$siteId.login";
 import { AdminLogin } from "./routes/admin.login";
-import { Licence } from "./routes/licence";
-import { Downloads } from "./routes/download";
-import { Admin } from "./routes/admin.index";
+import { Licence } from "./routes/admin.license";
+import { Downloads } from "./routes/admin.downloads";
+import { Admin, validateAdminSearch } from "./routes/admin.manage";
 
 const rootRoute = createRootRoute({
   component: () => (
@@ -56,11 +52,12 @@ const siteRoute = createRoute({
   // visitor goes straight to THIS site's login, and a client poking another
   // site's URL bounces to their own portal. vendor_admin passes through —
   // the page's 403 card handles what they may not read.
-  beforeLoad: async ({ params }) => {
+  beforeLoad: async ({ params, location }) => {
     const me = await meSession();
     const siteId = (params as { siteId: string }).siteId;
     if (!me) {
-      throw redirect({ to: "/s/$siteId/login", params: { siteId } });
+      const next = location.pathname.split("/").filter(Boolean)[2];
+      throw redirect({ to: "/s/$siteId/login", params: { siteId }, search: validateSiteLoginSearch({ next }), replace: true });
     }
     if (me.role === "client" && me.site_id && me.site_id !== siteId) {
       throw redirect({ to: "/s/$siteId", params: { siteId: me.site_id } });
@@ -135,56 +132,29 @@ const siteRouteWithChildren = siteRoute.addChildren([
 const siteLoginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/s/$siteId/login",
-  component: () => {
-    const { siteId } = useParams({ from: siteLoginRoute.id });
-    return <SiteLogin />;
-  },
+  validateSearch: validateSiteLoginSearch,
+  component: SiteLogin,
 });
 
-const loginRoute = createRoute({
+const sitePickerRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/login",
+  path: "/s",
   component: Login,
 });
 
-const dashboardRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/dashboard",
-  component: Dashboard,
-});
+async function requireVendor({ location }: { location: { href: string } }) {
+  const me = await meSession();
+  if (!me) throw redirect({
+    to: "/admin/login",
+    search: { redirect: location.href },
+    replace: true,
+  });
+  if (me.role === "client") {
+    if (me.site_id) throw redirect({ to: "/s/$siteId", params: { siteId: me.site_id }, replace: true });
+    throw redirect({ to: "/s", replace: true });
+  }
+}
 
-const licenceRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/licence",
-  beforeLoad: async () => {
-    // Licence issuance is a logged-in surface; signed-out visitors land on
-    // the site ID form.
-    const me = await meSession();
-    if (!me) throw redirect({ to: "/login" });
-  },
-  component: () => (
-    <RequireAuth>
-      <Licence />
-    </RequireAuth>
-  ),
-});
-
-const downloadRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/download",
-  beforeLoad: async () => {
-    const me = await meSession();
-    if (!me) throw redirect({ to: "/login" });
-  },
-  component: () => (
-    <RequireAuth>
-      <Downloads />
-    </RequireAuth>
-  ),
-});
-
-// Bare layout, mirroring src/routes/admin.tsx — the page is the index child
-// and the vendor login is the /login child.
 const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/admin",
@@ -194,15 +164,49 @@ const adminRoute = createRoute({
 const adminIndexRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "/",
-  // Unauthenticated visitors never see the vendor area at all — they bounce
-  // to the public landing. Vendor login stays at the unlinked /admin/login.
-  beforeLoad: async () => {
-    const me = await meSession();
-    if (!me) throw redirect({ to: "/" });
+  validateSearch: validateAdminSearch,
+  beforeLoad: ({ search }) => {
+    throw redirect({ to: "/admin/manage", search, replace: true });
   },
+});
+
+const adminManageRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/manage",
+  validateSearch: validateAdminSearch,
+  beforeLoad: requireVendor,
   component: () => (
     <RequireAdmin>
       <Admin />
+    </RequireAdmin>
+  ),
+});
+
+const adminOverviewRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/overview",
+  beforeLoad: requireVendor,
+  component: Dashboard,
+});
+
+const adminLicenseRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/license",
+  beforeLoad: requireVendor,
+  component: () => (
+    <RequireAdmin>
+      <Licence />
+    </RequireAdmin>
+  ),
+});
+
+const adminDownloadsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/downloads",
+  beforeLoad: requireVendor,
+  component: () => (
+    <RequireAdmin>
+      <Downloads />
     </RequireAdmin>
   ),
 });
@@ -216,22 +220,37 @@ const adminLoginRoute = createRoute({
   // Already-signed-in vendor staff have nothing to do on the login form.
   beforeLoad: async () => {
     const me = await meSession();
-    if (me?.role === "vendor_admin") throw redirect({ to: "/admin" });
+    if (me?.role === "vendor_admin") throw redirect({ to: "/admin/manage" });
+    if (me?.role === "client" && me.site_id) {
+      throw redirect({ to: "/s/$siteId", params: { siteId: me.site_id }, replace: true });
+    }
   },
   component: AdminLogin,
 });
 
-const adminRouteWithChildren = adminRoute.addChildren([adminIndexRoute, adminLoginRoute]);
+const adminRouteWithChildren = adminRoute.addChildren([
+  adminIndexRoute, adminManageRoute, adminOverviewRoute,
+  adminLicenseRoute, adminDownloadsRoute, adminLoginRoute,
+]);
+
+function legacyRoute<const TPath extends string>(path: TPath, to: string) {
+  return createRoute({
+    getParentRoute: () => rootRoute,
+    path,
+    beforeLoad: () => { throw redirect({ to, replace: true }); },
+  });
+}
 
 const routeTree = rootRoute.addChildren([
   landingRoute,
-  dashboardRoute,
+  sitePickerRoute,
   siteRouteWithChildren,
   siteLoginRoute,
-  loginRoute,
-  licenceRoute,
-  downloadRoute,
   adminRouteWithChildren,
+  legacyRoute("/login", "/s"),
+  legacyRoute("/dashboard", "/admin/overview"),
+  legacyRoute("/licence", "/admin/license"),
+  legacyRoute("/download", "/admin/downloads"),
 ]);
 
 export function getRouter() {

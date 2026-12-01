@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate, createFileRoute, useNavigate, useParams } from "@tanstack/react-router";
+import { Navigate, createFileRoute, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Login01Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
@@ -8,12 +8,32 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/session";
 
+const siteSections = {
+  production: "/s/$siteId/production",
+  orders: "/s/$siteId/orders",
+  stock: "/s/$siteId/stock",
+  licence: "/s/$siteId/licence",
+  downloads: "/s/$siteId/downloads",
+} as const;
+type SiteSection = keyof typeof siteSections;
+
+export function validateSiteLoginSearch(search: Record<string, unknown>): { next?: SiteSection } {
+  return {
+    next: typeof search.next === "string" && Object.hasOwn(siteSections, search.next)
+      ? search.next as SiteSection
+      : undefined,
+  };
+}
+
 export const Route = createFileRoute("/s/$siteId/login")({
+  validateSearch: validateSiteLoginSearch,
   component: SiteLogin,
 });
 
 export function SiteLogin() {
   const { siteId } = useParams({ from: "/s/$siteId/login" });
+  const { next } = useSearch({ from: "/s/$siteId/login" });
+  const destination = next ? siteSections[next] : "/s/$siteId";
   const navigate = useNavigate();
   const { me, refresh } = useAuth();
   const [password, setPassword] = useState("");
@@ -23,7 +43,7 @@ export function SiteLogin() {
   // Already signed in with access to this site — no need to log in again.
   if (me === undefined) return null;
   if (me && (me.role === "vendor_admin" || me.site_id === siteId))
-    return <Navigate to="/s/$siteId" params={{ siteId }} replace />;
+    return <Navigate to={destination} params={{ siteId }} replace />;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -38,7 +58,7 @@ export function SiteLogin() {
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error ?? `login failed (${res.status})`);
       await refresh();
-      navigate({ to: "/s/$siteId", params: { siteId } });
+      await navigate({ to: destination, params: { siteId }, replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "login failed");
     } finally {

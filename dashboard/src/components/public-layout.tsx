@@ -14,9 +14,15 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
             <img src={mark} alt="" width={36} height={36} />
             Simpl'd
           </Link>
-          <Link to={me ? "/dashboard" : "/login"} className={buttonVariants()}>
-            {me ? "Open dashboard" : "Log in"}
-          </Link>
+          {me?.role === "client" && me.site_id ? (
+            <Link to="/s/$siteId" params={{ siteId: me.site_id }} className={buttonVariants()}>
+              Open dashboard
+            </Link>
+          ) : (
+            <Link to={me ? "/admin/overview" : "/s"} className={buttonVariants()}>
+              {me ? "Open dashboard" : "Log in"}
+            </Link>
+          )}
         </div>
       </header>
       {children}

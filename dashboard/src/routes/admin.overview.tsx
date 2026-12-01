@@ -4,13 +4,13 @@ import { ViewIcon, Key01Icon, Download01Icon, Shield01Icon } from "@hugeicons/co
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/lib/session";
 
-export const Route = createFileRoute("/dashboard")({ component: Dashboard });
+export const Route = createFileRoute("/admin/overview")({ component: Dashboard });
 
 export function Dashboard() {
   const { me } = useAuth();
 
   if (me === undefined) return null;
-  if (!me) return <Navigate to="/login" replace />;
+  if (!me) return <Navigate to="/admin/login" replace />;
 
   const clientSite = me.role === "client" ? me.site_id : null;
   return (
@@ -35,7 +35,7 @@ export function Dashboard() {
             </Card>
           </Link>
         )}
-        <Link to="/licence">
+        <Link to="/admin/license">
           <Card className="transition-colors hover:border-primary">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
@@ -45,7 +45,7 @@ export function Dashboard() {
             </CardHeader>
           </Card>
         </Link>
-        <Link to="/download">
+        <Link to="/admin/downloads">
           <Card className="transition-colors hover:border-primary">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
@@ -56,7 +56,7 @@ export function Dashboard() {
           </Card>
         </Link>
         {me.role === "vendor_admin" && (
-          <Link to="/admin">
+          <Link to="/admin/manage">
             <Card className="transition-colors hover:border-primary">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">

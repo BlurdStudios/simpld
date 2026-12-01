@@ -538,8 +538,8 @@ export class D1AccountsStore implements AccountsStore {
 
   async listLicences(siteId?: string): Promise<LicenceLogRow[]> {
     const r = siteId
-      ? await this.db.prepare("SELECT * FROM licences WHERE site_id=? ORDER BY created_at DESC").bind(siteId).all<LicenceLogRow>()
-      : await this.db.prepare("SELECT * FROM licences ORDER BY created_at DESC").bind().all<LicenceLogRow>();
+      ? await this.db.prepare("SELECT * FROM licences WHERE site_id=? ORDER BY created_at DESC, rowid DESC").bind(siteId).all<LicenceLogRow>()
+      : await this.db.prepare("SELECT * FROM licences ORDER BY created_at DESC, rowid DESC").bind().all<LicenceLogRow>();
     return r.results;
   }
 

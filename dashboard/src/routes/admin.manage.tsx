@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Skeleton as BoneSkeleton } from "boneyard-js/react";
 import {
@@ -19,7 +19,6 @@ import { Badge } from "@/components/ui/badge";
 import { newPassword } from "@/lib/site-id";
 import { EDITION_RULES } from "@/lib/license";
 import { Skeleton } from "@/components/ui/skeleton";
-import { slugifySiteId } from "@/lib/site-id";
 import {
   Table,
   TableBody,
@@ -30,7 +29,14 @@ import {
 } from "@/components/ui/table";
 import { RequireAdmin } from "@/lib/session";
 
-export const Route = createFileRoute("/admin/")({
+type AdminTab = (typeof TABS)[number]["id"];
+
+export function validateAdminSearch(search: Record<string, unknown>): { tab?: AdminTab } {
+  return { tab: TABS.find((tab) => tab.id === search.tab)?.id };
+}
+
+export const Route = createFileRoute("/admin/manage")({
+  validateSearch: validateAdminSearch,
   component: () => (
     <RequireAdmin>
       <Admin />
@@ -230,15 +236,16 @@ const TABS = [
 ] as const;
 
 export function Admin() {
-  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("users");
+  const { tab = "users" } = useSearch({ from: "/admin/manage" });
+  const navigate = useNavigate({ from: "/admin/manage" });
   const [error, setError] = useState<string | null>(null);
 
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Admin</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Manage</h1>
         <p className="text-sm text-muted-foreground">
-          God mode: users, keys, sites, licences, releases. Actions log under the issuing admin.
+          Manage users, API keys, sites, existing licences, and releases.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -248,7 +255,7 @@ export function Admin() {
             variant={tab === t.id ? "default" : "outline"}
             size="sm"
             onClick={() => {
-              setTab(t.id);
+              void navigate({ search: { tab: t.id } });
               setError(null);
             }}
           >
@@ -439,6 +446,7 @@ function SitesTable({
 
 function TrackedLicencesTable({
   tracked,
+  assignedPlans,
   neverActivated,
   planPick,
   planDays,
@@ -450,6 +458,7 @@ function TrackedLicencesTable({
   onChase,
 }: {
   tracked: TrackedSite[];
+  assignedPlans: ReadonlyMap<string, LicenceRow>;
   neverActivated: LicenceRow[];
   planPick: Record<string, string>;
   planDays: Record<string, number>;
@@ -465,9 +474,9 @@ function TrackedLicencesTable({
       <TableHeader>
         <TableRow>
           <TableHead>Site</TableHead>
-          <TableHead>Live edition</TableHead>
-          <TableHead>Expires</TableHead>
-          <TableHead>Left</TableHead>
+          <TableHead>Assigned edition</TableHead>
+          <TableHead>Assigned expiry</TableHead>
+          <TableHead>Reported days left</TableHead>
           <TableHead>State</TableHead>
           <TableHead>App</TableHead>
           <TableHead>Action</TableHead>
@@ -477,13 +486,21 @@ function TrackedLicencesTable({
       <TableBody>
         {tracked.map((t) => {
           const flag = flagFor(t);
+          const licence = assignedPlans.get(t.site_id);
+          const assigned = licence?.edition || t.edition;
+          const selected = planPick[t.site_id] || assigned || "pro";
           return (
             <TableRow key={t.site_id}>
               <TableCell className="font-medium">{t.site_id}</TableCell>
               <TableCell>
-                <Badge variant="secondary">{t.edition || "—"}</Badge>
+                <Badge variant="secondary">{assigned || "—"}</Badge>
+                {assigned !== t.edition && (
+                  <p className="text-xs text-muted-foreground">
+                    Last reported: {t.edition || "—"}
+                  </p>
+                )}
               </TableCell>
-              <TableCell>{t.expires || "—"}</TableCell>
+              <TableCell>{licence?.expires || t.expires || "—"}</TableCell>
               <TableCell>{t.days_left == null ? "—" : `${t.days_left}d`}</TableCell>
               <TableCell>{t.state || "—"}</TableCell>
               <TableCell className="text-muted-foreground">{t.app_version || "—"}</TableCell>
@@ -498,7 +515,7 @@ function TrackedLicencesTable({
                 <div className="flex items-center gap-2">
                   <select
                     className="flex h-8 rounded-md border border-input bg-transparent px-2 text-xs"
-                    value={planPick[t.site_id] || t.edition || "pro"}
+                    value={selected}
                     onChange={(e) => onPlanPick(t.site_id, e.target.value)}
                   >
                     {["simple", "pro", "premium", "trial"].map((ed) => (
@@ -509,7 +526,7 @@ function TrackedLicencesTable({
                     type="number"
                     min={1}
                     className="h-8 w-14 rounded-md border border-input bg-transparent px-2 text-xs"
-                    value={planDays[t.site_id] ?? EDITION_RULES[planPick[t.site_id] || t.edition || "pro"]?.validityDays ?? 365}
+                    value={planDays[t.site_id] ?? EDITION_RULES[selected]?.validityDays ?? 365}
                     onChange={(e) => onPlanDays(t.site_id, Number(e.target.value) || 1)}
                     title="validity/trial days"
                   />
@@ -977,20 +994,6 @@ function LicencesTab({ onError }: { onError: (e: string | null) => void }) {
   const [planPick, setPlanPick] = useState<Record<string, string>>({});
   const [planDays, setPlanDays] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState<string | null>(null);
-  const [issue, setIssue] = useState({
-    customer: "",
-    siteId: "",
-    contactEmail: "",
-    packagerFp: "",
-    edition: "pro",
-    validityDays: "365",
-  });
-  const [issuing, setIssuing] = useState(false);
-  const [issued, setIssued] = useState<{
-    site_id: string;
-    email: string;
-    password?: string;
-  } | null>(null);
   async function refresh() {
     try {
       const d = await api("/api/licenses");
@@ -1036,17 +1039,17 @@ function LicencesTab({ onError }: { onError: (e: string | null) => void }) {
     }
   }
   async function changePlan(siteId: string) {
-    const latestSerial = rows.filter((l) => l.site_id === siteId).map((l) => l.serial)[0];
-    if (!latestSerial) {
+    const latest = rows.find((l) => l.site_id === siteId);
+    if (!latest) {
       setNotice(`No issued licence found for ${siteId} — issue one from the Licence page first.`);
       return;
     }
-    const edition = planPick[siteId] || "pro";
+    const edition = planPick[siteId] || latest.edition;
     const days = planDays[siteId] ?? EDITION_RULES[edition]?.validityDays ?? 365;
     setChanging(siteId);
     setNotice(null);
     try {
-      const body: Record<string, unknown> = { serial: latestSerial, edition };
+      const body: Record<string, unknown> = { serial: latest.serial, edition };
       if (edition === "trial") body.trial_days = days;
       else body.validity_days = days;
       const res = await fetch("/api/licenses/renew", {
@@ -1056,6 +1059,8 @@ function LicencesTab({ onError }: { onError: (e: string | null) => void }) {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error ?? `plan change failed (${res.status})`);
+      const licence = data.licence as LicenceRow;
+      setRows((previous) => [{ ...latest, ...licence }, ...previous]);
       setNotice(`${siteId} moved to ${edition} (${days}d) — the site picks it up on its next sync.`);
       await refresh();
     } catch (e) {
@@ -1064,41 +1069,9 @@ function LicencesTab({ onError }: { onError: (e: string | null) => void }) {
       setChanging(null);
     }
   }
-  async function issueLicence(e: React.FormEvent) {
-    e.preventDefault();
-    setIssuing(true);
-    setNotice(null);
-    setIssued(null);
-    try {
-      const res = await fetch("/api/licenses/issue", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          site_id: issue.siteId.trim(),
-          customer: issue.customer.trim(),
-          contact_email: issue.contactEmail.trim() || undefined,
-          packager_fp: issue.packagerFp.trim(),
-          edition: issue.edition,
-          validity_days: Number(issue.validityDays) || 365,
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        const sug = Array.isArray(data?.suggestions) ? `: try ${data.suggestions.join(", ")}` : "";
-        throw new Error(`${data?.error ?? `issuance failed (${res.status})`}${sug}`);
-      }
-      setIssued(data.client ?? { site_id: data.licence.site_id, email: "" });
-      setNotice(
-        data.client?.password
-          ? `Licence issued for ${data.licence.site_id} — copy the customer password below and send it.`
-          : `Licence issued for ${data.licence.site_id} (account already exists).`
-      );
-      await refresh();
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "issuance failed");
-    } finally {
-      setIssuing(false);
-    }
+  const assignedPlans = new Map<string, LicenceRow>();
+  for (const row of rows) {
+    if (!assignedPlans.has(row.site_id)) assignedPlans.set(row.site_id, row);
   }
   const trackedSites = new Set(tracked.map((t) => t.site_id));
   const neverActivated = rows
@@ -1135,7 +1108,7 @@ function LicencesTab({ onError }: { onError: (e: string | null) => void }) {
           <HugeiconsIcon icon={File01Icon} size={18} /> Plans — what each one gives
         </CardTitle>
         <CardDescription>
-          Pick an edition when issuing or changing a plan. Stations = concurrent factory PCs.
+          Pick an edition when changing a plan. Stations = concurrent factory PCs.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -1166,141 +1139,10 @@ function LicencesTab({ onError }: { onError: (e: string | null) => void }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <HugeiconsIcon icon={File01Icon} size={18} /> Issue licence + onboard site
-        </CardTitle>
-        <CardDescription>
-          First issue for a site creates its client account and returns a password to share.
-          Re-issues for an existing site return no new account.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        <form onSubmit={issueLicence} className="grid gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label htmlFor="ad-customer">Company name</Label>
-              <Input
-                id="ad-customer"
-                placeholder="e.g. Ram Vendor"
-                value={issue.customer}
-                onChange={(e) => setIssue({ ...issue, customer: e.target.value })}
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="ad-site">Site ID</Label>
-              <div className="flex gap-2">
-                <Input
-                  id="ad-site"
-                  placeholder="e.g. ram-vendor"
-                  value={issue.siteId}
-                  onChange={(e) => setIssue({ ...issue, siteId: e.target.value })}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!issue.customer.trim()}
-                  onClick={() => setIssue({ ...issue, siteId: slugifySiteId(issue.customer) })}
-                >
-                  Slug it
-                </Button>
-              </div>
-            </div>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label htmlFor="ad-contact">Contact email (required for new sites)</Label>
-              <Input
-                id="ad-contact"
-                type="email"
-                placeholder="owner@example.com"
-                value={issue.contactEmail}
-                onChange={(e) => setIssue({ ...issue, contactEmail: e.target.value })}
-              />
-              <p className="text-xs text-muted-foreground">
-                First licence for a site creates its login under this email. Re-issues need no email.
-              </p>
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="ad-fp">Machine ID (packager_fp, 32 hex chars)</Label>
-              <Input
-                id="ad-fp"
-                value={issue.packagerFp}
-                onChange={(e) => setIssue({ ...issue, packagerFp: e.target.value.trim() })}
-              />
-            </div>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label>Edition</Label>
-              <select
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
-                value={issue.edition}
-                onChange={(e) => setIssue({ ...issue, edition: e.target.value })}
-              >
-                {["simple", "pro", "premium", "trial"].map((ed) => (
-                  <option key={ed} value={ed}>{ed}</option>
-                ))}
-              </select>
-            </div>
-            <div className="grid gap-2">
-              <Label>Valid for</Label>
-              <select
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
-                value={issue.validityDays}
-                onChange={(e) => setIssue({ ...issue, validityDays: e.target.value })}
-              >
-                {[
-                  { label: "6 months", days: 182 },
-                  { label: "1 year", days: 365 },
-                  { label: "2 years", days: 730 },
-                  { label: "3 years", days: 1095 },
-                ].map((p) => (
-                  <option key={p.days} value={p.days}>{p.label}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div>
-            <Button disabled={issuing || !issue.siteId.trim() || !issue.packagerFp.trim()}>
-              {issuing ? "Issuing…" : "Issue licence"}
-            </Button>
-          </div>
-        </form>
-        {issued && (
-          <div className="grid gap-2 rounded-lg border bg-muted p-4">
-            <p className="text-sm font-medium">Site ID: <code>{issued.site_id}</code></p>
-            {issued.email && <p className="text-sm text-muted-foreground">Client login: <code>{issued.email}</code></p>}
-            {issued.password ? (
-              <>
-                <p className="text-sm font-medium">Customer password — copy now:</p>
-                <code className="break-all text-sm">{issued.password}</code>
-                <p className="text-xs text-muted-foreground">
-                  It will not be shown again. Send it with the site ID — the customer
-                  logs in with Site ID + password.
-                </p>
-                <div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => navigator.clipboard?.writeText(issued.password ?? "").catch(() => {})}
-                  >
-                    Copy password
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">No new account — this site already has a client login.</p>
-            )}
-          </div>
-        )}
-      </CardContent>
-    </Card>
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
           <HugeiconsIcon icon={File01Icon} size={18} /> Live tracking — who needs attention
         </CardTitle>
         <CardDescription>
-          Pushed by each factory on sync: live edition, countdown and app version.
+          Shows the assigned edition and the last reported factory status.
           Issued-but-never-pushed rows never activated their key — chase those first.
         </CardDescription>
       </CardHeader>
@@ -1312,6 +1154,7 @@ function LicencesTab({ onError }: { onError: (e: string | null) => void }) {
           fixture={
             <TrackedLicencesTable
               tracked={MOCK_TRACKED}
+              assignedPlans={new Map()}
               neverActivated={MOCK_LICENCES.filter((l) => !MOCK_TRACKED.some((t) => t.site_id === l.site_id))}
               planPick={{}}
               planDays={{}}
@@ -1327,6 +1170,7 @@ function LicencesTab({ onError }: { onError: (e: string | null) => void }) {
         >
           <TrackedLicencesTable
             tracked={tracked}
+            assignedPlans={assignedPlans}
             neverActivated={neverActivated}
             planPick={planPick}
             planDays={planDays}

@@ -3,7 +3,7 @@
 // An offer is a signed licence the vendor issued for one site. The factory
 // picks it up on its next heartbeat, installs it, and acknowledges the serial
 // on the following heartbeat. Once acked it is never sent again (one-time key).
-// Offers are delivered in order; an unacked offer is re-sent until acked.
+// Only the latest offer applies. Retry it until acked.
 
 import type { D1Like } from "./db";
 
@@ -42,10 +42,11 @@ export class OfferStore {
   }
 
   async pendingOffer(siteId: string): Promise<OfferRow | null> {
-    return this.db
-      .prepare("SELECT * FROM licence_offers WHERE site_id=? AND acked_at IS NULL ORDER BY created_at ASC LIMIT 1")
+    const latest = await this.db
+      .prepare("SELECT * FROM licence_offers WHERE site_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1")
       .bind(siteId)
       .first<OfferRow>();
+    return latest?.acked_at === null ? latest : null;
   }
 
   async ackOffer(siteId: string, serial: string, at: string): Promise<void> {

@@ -95,7 +95,7 @@ curl -X POST https://<worker>/api/admin/seed \
 Then rotate: `npx wrangler secret put ADMIN_SEED_TOKEN` (new random value —
 the old one is useless post-seed, but rotate anyway).
 
-Verify: log in at `https://<worker>/login` and open `/admin`.
+Verify: log in at `https://<worker>/admin/login` and open `/admin/manage`.
 
 ## 6. Deploy
 
@@ -122,6 +122,6 @@ npx wrangler deploy
   Factories refresh rejected tokens on their next sync.
 - **Publish an installer**: Admin → Releases → upload `Simpld-Setup-X.Y.Z.exe`
   (+ notes). Downgrades are refused unless forced. Clients download from
-  `/download` (login required); the updater SHA-256-verifies before install.
+  `/admin/downloads` or the customer site’s Downloads page (login required); the updater SHA-256-verifies before install.
 - **No D1/R2 bound** (dev without `wrangler dev` bindings): accounts fall back to
   process memory, releases endpoints return `501` — production must bind both.
