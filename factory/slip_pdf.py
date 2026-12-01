@@ -618,7 +618,7 @@ def print_slip(parent, job_id: int, printer_name: str | None = None,
     Raises RuntimeError on painter/printer failure instead of claiming a
     successful print.
     """
-    from PySide6.QtPrintSupport import QPrinterInfo
+    from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
     from PySide6.QtGui import QPainter
     from PySide6.QtCore import QRectF
     if slip is None:
@@ -653,8 +653,7 @@ def print_slip(parent, job_id: int, printer_name: str | None = None,
     finally:
         p.end()
     try:
-        from PySide6.QtPrintSupport import QPrinter as _QP
-        if pr.printerState() == _QP.PrinterState.Error:
+        if pr.printerState() == QPrinter.PrinterState.Error:
             raise RuntimeError("Printer reports an error state.")
     except RuntimeError:
         raise
@@ -983,7 +982,7 @@ def print_day_report(parent, report: dict, printer_name: str | None = None) -> b
     """Print a day report on a normal office printer (same QPainter path as
     print_slip). Returns True when a job was sent; raises on painter/printer
     failure instead of claiming a false success."""
-    from PySide6.QtPrintSupport import QPrinterInfo
+    from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
     from PySide6.QtGui import QPainter
     from PySide6.QtCore import QRectF
     pages = _day_report_paginate(report)
@@ -1015,8 +1014,7 @@ def print_day_report(parent, report: dict, printer_name: str | None = None) -> b
     finally:
         p.end()
     try:
-        from PySide6.QtPrintSupport import QPrinter as _QP
-        if pr.printerState() == _QP.PrinterState.Error:
+        if pr.printerState() == QPrinter.PrinterState.Error:
             raise RuntimeError("Printer reports an error state.")
     except RuntimeError:
         raise
@@ -1263,7 +1261,7 @@ def save_order_pdf(summary: dict, path: str) -> str:
 def print_order_summary(parent, summary: dict,
                         printer_name: str | None = None) -> bool:
     """Print an order packing summary on a normal office printer."""
-    from PySide6.QtPrintSupport import QPrinterInfo
+    from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
     from PySide6.QtGui import QPainter
     from PySide6.QtCore import QRectF
     pages = order_paginate(summary)
@@ -1295,8 +1293,7 @@ def print_order_summary(parent, summary: dict,
     finally:
         p.end()
     try:
-        from PySide6.QtPrintSupport import QPrinter as _QP
-        if pr.printerState() == _QP.PrinterState.Error:
+        if pr.printerState() == QPrinter.PrinterState.Error:
             raise RuntimeError("Printer reports an error state.")
     except RuntimeError:
         raise

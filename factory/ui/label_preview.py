@@ -3,7 +3,7 @@ Type-2 = carton/bundle (WITH QR). Packing slip matches old A4 format."""
 from __future__ import annotations
 import contextlib
 import io
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QLabel, QPushButton,
+from PySide6.QtWidgets import (QComboBox, QDialog, QVBoxLayout, QLabel, QPushButton,
                                QHBoxLayout, QTextEdit, QMessageBox, QSizePolicy)
 from PySide6.QtGui import QPixmap, QImage
 from PySide6.QtCore import Qt, QObject, QEvent
@@ -217,6 +217,27 @@ def _is_admin() -> bool:
     except Exception:
         return False
     return str(me.get("role") or "") == "admin"
+
+
+def office_printer_combo() -> QComboBox:
+    combo = QComboBox()
+    combo.setMinimumHeight(44)
+    combo.setMinimumWidth(220)
+    try:
+        from PySide6.QtPrintSupport import QPrinterInfo
+        printers = [(info.printerName(), info.isDefault())
+                    for info in QPrinterInfo.availablePrinters()]
+    except Exception:
+        printers = []
+    if not printers:
+        combo.addItem("(no printer found — Save PDF instead)")
+        combo.setEnabled(False)
+        return combo
+    for name, is_default in printers:
+        combo.addItem(name)
+        if is_default:
+            combo.setCurrentIndex(combo.count() - 1)
+    return combo
 
 
 def _queue_name_of(printer) -> str:
@@ -701,7 +722,7 @@ class PackingSlipDialog(QDialog):
 
         from PySide6.QtWidgets import (QSplitter, QTableWidget, QTableWidgetItem,
                                        QHeaderView, QAbstractItemView, QScrollArea,
-                                       QComboBox, QFileDialog, QFrame, QWidget)
+                                       QFileDialog, QFrame, QWidget)
         from PySide6.QtGui import QPixmap
         split = QSplitter(Qt.Horizontal)
         split.setHandleWidth(8)
@@ -814,19 +835,7 @@ class PackingSlipDialog(QDialog):
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(QLabel("Printer:"))
-        self.printer_combo = QComboBox()
-        self.printer_combo.setMinimumHeight(44)
-        self.printer_combo.setMinimumWidth(220)
-        try:
-            from PySide6.QtPrintSupport import QPrinterInfo
-            names = [p.printerName() for p in QPrinterInfo.availablePrinters()]
-        except Exception:
-            names = []
-        if names:
-            self.printer_combo.addItems(names)
-        else:
-            self.printer_combo.addItem("(no printer found — Save PDF instead)")
-            self.printer_combo.setEnabled(False)
+        self.printer_combo = office_printer_combo()
         row.addWidget(self.printer_combo, 1)
         b_print = QPushButton("Print")
         style_button(b_print, "primary")
@@ -950,7 +959,7 @@ class OrderPackingDialog(QDialog):
 
         from PySide6.QtWidgets import (QSplitter, QTableWidget, QTableWidgetItem,
                                        QHeaderView, QAbstractItemView, QScrollArea,
-                                       QComboBox, QFileDialog, QFrame, QWidget)
+                                       QFileDialog, QFrame, QWidget)
         from PySide6.QtGui import QPixmap
         split = QSplitter(Qt.Horizontal)
         split.setHandleWidth(8)
@@ -1043,19 +1052,7 @@ class OrderPackingDialog(QDialog):
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(QLabel("Printer:"))
-        self.printer_combo = QComboBox()
-        self.printer_combo.setMinimumHeight(44)
-        self.printer_combo.setMinimumWidth(220)
-        try:
-            from PySide6.QtPrintSupport import QPrinterInfo
-            names = [p.printerName() for p in QPrinterInfo.availablePrinters()]
-        except Exception:
-            names = []
-        if names:
-            self.printer_combo.addItems(names)
-        else:
-            self.printer_combo.addItem("(no printer found — Save PDF instead)")
-            self.printer_combo.setEnabled(False)
+        self.printer_combo = office_printer_combo()
         row.addWidget(self.printer_combo, 1)
         b_print = QPushButton("Print")
         style_button(b_print, "primary")
@@ -1191,7 +1188,7 @@ class DispatchSlipDialog(QDialog):
 
         from PySide6.QtWidgets import (QSplitter, QTableWidget, QTableWidgetItem,
                                        QHeaderView, QAbstractItemView,
-                                       QComboBox, QFileDialog, QFrame,
+                                       QFileDialog, QFrame,
                                        QTextBrowser)
         split = QSplitter(Qt.Horizontal)
         split.setHandleWidth(8)
@@ -1283,19 +1280,7 @@ class DispatchSlipDialog(QDialog):
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(QLabel("Printer:"))
-        self.printer_combo = QComboBox()
-        self.printer_combo.setMinimumHeight(44)
-        self.printer_combo.setMinimumWidth(220)
-        try:
-            from PySide6.QtPrintSupport import QPrinterInfo
-            names = [p.printerName() for p in QPrinterInfo.availablePrinters()]
-        except Exception:
-            names = []
-        if names:
-            self.printer_combo.addItems(names)
-        else:
-            self.printer_combo.addItem("(no printer found — Save PDF instead)")
-            self.printer_combo.setEnabled(False)
+        self.printer_combo = office_printer_combo()
         row.addWidget(self.printer_combo, 1)
         b_print = QPushButton("Print")
         style_button(b_print, "primary")

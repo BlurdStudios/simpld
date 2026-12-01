@@ -5,12 +5,12 @@ import os
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
                                QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox,
                                QFrame, QGridLayout, QAbstractItemView, QFileDialog, QLineEdit,
-                               QTabBar, QDialog, QComboBox, QDateEdit)
+                               QTabBar, QDialog, QDateEdit)
 from PySide6.QtCore import Qt, QDate, Signal
 from factory import data_access as DA
 from factory.db import bare_carton_no, job_label
 from factory.ui.styles import style_button, status_color
-from factory.ui.label_preview import PackingSlipDialog
+from factory.ui.label_preview import PackingSlipDialog, office_printer_combo
 
 
 def _err_text(e) -> str:
@@ -577,19 +577,7 @@ class DayReportDialog(QDialog):
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(QLabel("Printer:"))
-        self.printer_combo = QComboBox()
-        self.printer_combo.setMinimumHeight(44)
-        self.printer_combo.setMinimumWidth(220)
-        try:
-            from PySide6.QtPrintSupport import QPrinterInfo
-            names = [p.printerName() for p in QPrinterInfo.availablePrinters()]
-        except Exception:
-            names = []
-        if names:
-            self.printer_combo.addItems(names)
-        else:
-            self.printer_combo.addItem("(no printer found — Save PDF instead)")
-            self.printer_combo.setEnabled(False)
+        self.printer_combo = office_printer_combo()
         row.addWidget(self.printer_combo, 1)
         b_print = QPushButton("Print")
         style_button(b_print, "primary")

@@ -558,7 +558,7 @@ def render_client_box(detail: dict, width_mm: float = WIDE_WIDTH_MM,
     _draw_spaced_center(d, (tx0 + tx1) // 2, (top + band_bot) // 2,
                         title, tf, spacing)
 
-    # ---- header grid: 4 rows (PO date added), left + right groups ----
+    # ---- header grid: 4 rows, left + right groups ----
     head_bot = px(51)
     row_h = (head_bot - band_bot) / 4
     for i in (1, 2, 3):
@@ -582,7 +582,6 @@ def render_client_box(detail: dict, width_mm: float = WIDE_WIDTH_MM,
         ("Pack. Date", _dmystr(detail.get("packed_at"))),
         ("CUSTOMER", str(detail.get("customer") or "—")),
         ("PRODUCT", str(detail.get("product_name") or detail.get("job_name") or "—")),
-        ("PO Date", _po_d),
     )
     right_fields = (
         ("BATCH NO.", str(detail.get("batch_no") or "—")),
