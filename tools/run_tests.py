@@ -98,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"PASS {path.name} ({elapsed:.1f}s)", flush=True)
                 break
             if code == 5:
-                # pytest: no tests collected (test_flow.py is a placeholder).
+                # pytest exit code for a file with no collected tests.
                 print(f"SKIP {path.name} (no tests collected)", flush=True)
                 skipped += 1
                 break
