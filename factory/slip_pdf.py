@@ -127,10 +127,25 @@ def _body_height_mm(page_rows: list[dict], start_sec: str | None = None) -> floa
     return used
 
 
+def _is_section_end(slip: dict, page_rows: list[dict], kind: str) -> bool:
+    section_rows = [r for r in slip.get("rows", []) if _row_kind(r) == kind]
+    if not section_rows:
+        return False
+    kind_rows = [r for r in page_rows if _row_kind(r) == kind]
+    if not kind_rows:
+        return False
+    last_sec = section_rows[-1]
+    return kind_rows[-1] is last_sec or kind_rows[-1] == last_sec
+
+
 def page_fits_mm(slip: dict, page_rows: list[dict], is_last: bool) -> bool:
-    """Numeric fit check: body (+ totals on the last page) stays above the
-    reserved footer area. Tests assert this for every paginated page."""
+    """Numeric fit check: body (+ section total rows + totals on the last
+    page) stays above the reserved footer area. Tests assert this for every
+    paginated page."""
     used = _body_height_mm(page_rows)
+    for kind in ("Reel", "Box"):
+        if _is_section_end(slip, page_rows, kind):
+            used += RH_MM
     if is_last:
         used += totals_height_mm()
     return used <= _BODY_USABLE_MM + 1e-9
@@ -308,16 +323,18 @@ def paginate(slip: dict) -> list[list[dict]]:
         return [[]]
 
     capacity = int((_BODY_USABLE_MM - SECTION_H_MM) / RH_MM)
-    final_capacity = int((_BODY_USABLE_MM - SECTION_H_MM - totals_height_mm()) / RH_MM)
+    sec_end_capacity = int((_BODY_USABLE_MM - SECTION_H_MM - RH_MM) / RH_MM)
+    final_capacity = int((_BODY_USABLE_MM - SECTION_H_MM - RH_MM - totals_height_mm()) / RH_MM)
     pages = []
     for index, rows in enumerate(sections):
         last_section = index == len(sections) - 1
+        end_cap = final_capacity if last_section else sec_end_capacity
         start = 0
         while start < len(rows):
             remaining = len(rows) - start
             count = min(capacity, remaining)
-            if last_section and final_capacity < remaining <= capacity:
-                count -= 1  # Keep a detail row with the final summary.
+            if end_cap < remaining <= capacity:
+                count -= 1  # Keep a detail row with the section total / final summary.
             pages.append(rows[start:start + count])
             start += count
     return pages
@@ -463,12 +480,43 @@ def paint_page(p, area, dpi: int, slip: dict, page_rows: list[dict],
         first_idx = 0
     prior_kinds = {_row_kind(r) for r in all_rows[:first_idx]}
 
+    def draw_section_total(kind: str):
+        nonlocal y
+        totals = slip.get("totals") or {}
+        if kind == "Reel":
+            total_cells = [
+                "",
+                "Total",
+                f"{float(totals.get('gross') or 0):.3f}",
+                f"{float(totals.get('core') or 0):.2f}",
+                f"{float(totals.get('net') or 0):.3f}",
+                "",
+            ]
+        else:
+            box_rows = slip.get("box_rows") or []
+            if box_rows:
+                box_wt = round(sum(float(b.get("gross") or 0) for b in box_rows), 3)
+            else:
+                box_wt = round(
+                    float(totals.get("box_wt") or 0) + float(totals.get("legacy_box_wt") or 0),
+                    3,
+                )
+            total_cells = ["", "Total", "", f"{box_wt:.3f}", "", ""]
+        for j, val in enumerate(total_cells):
+            a = Qt.AlignHCenter | Qt.AlignVCenter if j in (0, 1, 2, 4, 5) else Qt.AlignRight | Qt.AlignVCenter
+            text(QRectF(xs[j] + 1, y, xs[j + 1] - xs[j] - 2, rh), val, f_bold, a)
+        y += rh
+        hline(y)
+
     def open_section(kind: str):
         nonlocal y, top, cur_sec, seg_top
         if cur_sec == kind:
             return
-        if cur_sec is not None and seg_top is not None:
-            segments.append((seg_top, y))
+        if cur_sec is not None:
+            if _is_section_end(slip, page_rows, cur_sec):
+                draw_section_total(cur_sec)
+            if seg_top is not None:
+                segments.append((seg_top, y))
         cur_sec = kind
         suffix = "  (cont'd)" if kind in prior_kinds else ""
         if kind == "Reel":
@@ -506,6 +554,8 @@ def paint_page(p, area, dpi: int, slip: dict, page_rows: list[dict],
         y += rh
         hline(y)
     if page_rows:
+        if cur_sec is not None and _is_section_end(slip, page_rows, cur_sec):
+            draw_section_total(cur_sec)
         if seg_top is not None:
             segments.append((seg_top, y))
         for (y0, y1) in segments:

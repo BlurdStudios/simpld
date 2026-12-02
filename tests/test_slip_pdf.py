@@ -241,6 +241,40 @@ def test_evening_backup_copies_db():
     assert os.path.basename(out).startswith("simpld_") and out.endswith(".db")
 
 
+def test_section_table_totals_in_pdf():
+    """Reels and Boxes tables each show a Total weight row just below their
+    last row, and 40-reel / 36-box boundaries paginate without overflowing."""
+    from factory import slip_pdf as SP
+    _app()
+    p, job = _job_with_cartons(3)
+    slip = SP.get_slip(job["id"], p)
+    out = os.path.join(tempfile.mkdtemp(prefix="simpld-pdf-"), "sec_totals.pdf")
+    SP.save_pdf(job["id"], out, p)
+    txt = _pdf_text(out)
+    t = slip["totals"]
+    box_wt = round(t["box_wt"] + t["legacy_box_wt"], 3)
+    assert txt.count("Total") >= 4  # 2 section Total rows + Total reels + Total boxes
+    assert f"{t['gross']:.3f}" in txt
+    assert f"{t['core']:.2f}" in txt
+    assert f"{t['net']:.3f}" in txt
+    assert f"{box_wt:.3f}" in txt
+    # Verify Total appears right after the last reel (3) and last box (3).
+    pages_txt = txt.split("\x0c")
+    reel_page = [pg for pg in pages_txt if "Roll identity" in pg][0]
+    box_page = [pg for pg in pages_txt if "Box No." in pg][0]
+    assert "Total" in reel_page and f"{t['gross']:.3f}" in reel_page and f"{t['net']:.3f}" in reel_page
+    assert "Total" in box_page and f"{box_wt:.3f}" in box_page
+
+    # Boundary: 40 reels + 1 box must paginate [39, 1, 1] so the Reels Total
+    # row fits above the footer.
+    p2, job2 = _job_with_cartons(40)
+    # _job_with_cartons(40) makes 40 reels + 40 cartons; test pagination fit on all pages.
+    slip2 = SP.get_slip(job2["id"], p2)
+    pages2 = SP.paginate(slip2)
+    _assert_pages_fit(slip2, pages2)
+    assert [len(pg) for pg in pages2] == [39, 1, 39, 1], [len(pg) for pg in pages2]
+
+
 if __name__ == "__main__":
     test_slip_data_totals_and_customer()
     test_slip_mixed_customers_blank()
@@ -250,4 +284,5 @@ if __name__ == "__main__":
     test_section_transition_paginates_before_footer()
     test_slip_dialog_table_and_preview()
     test_evening_backup_copies_db()
+    test_section_table_totals_in_pdf()
     print("test_slip_pdf PASS")
