@@ -266,14 +266,15 @@ class HistoryPage(QWidget):
                     records = [r for r in records if r["kind"] == ("Reel" if tab == 1 else "Box")]
                 rows = []
                 for r in records:
-                    ref = f"Roll {r['reference']}" if r["kind"] == "Reel" else bare_carton_no(r["reference"])
+                    ref_no = r.get("ref_no") or (r["reference"] if r["kind"] == "Reel" else bare_carton_no(r["reference"]))
+                    ref = f"Roll {ref_no}" if r["kind"] == "Reel" else str(ref_no)
                     full = str(r.get("full_ref") or "")
                     n = int(r.get("print_count") or 0)
                     pst = str(r.get("print_status") or "pending")
                     label = f"Printed ×{n}" if pst == "printed" and n > 0 else "Pending"
                     rows.append([r["kind"], ref, full,
                                  job_label(r), f"{r['net_weight']:.3f}", r["shift"],
-                                 r["status"], label, bare_carton_no(r["box"]) or "—", r["recorded_at"][:16]])
+                                 r["status"], label, bare_carton_no(r.get("box_no") or r["box"]) or "—", r["recorded_at"][:16]])
         except Exception as e:
             self.count.setText(f"Connection issue — {_err_text(e)}")
             return
@@ -556,7 +557,7 @@ class DayReportDialog(QDialog):
                 self.table.setItem(i, 0, QTableWidgetItem(job))
                 self.table.setItem(i, 1, QTableWidgetItem("Box"))
                 self.table.setItem(i, 2, QTableWidgetItem(
-                    bare_carton_no(r.get("carton_no", ""))))
+                    r.get("box_no") or bare_carton_no(r.get("carton_no", ""))))
                 self.table.setItem(i, 3, QTableWidgetItem(f"{float(r.get('gross') or 0):.3f}"))
                 self.table.setItem(i, 4, QTableWidgetItem("—"))
                 self.table.setItem(i, 5, QTableWidgetItem("—"))

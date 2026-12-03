@@ -286,3 +286,52 @@ if __name__ == "__main__":
     test_evening_backup_copies_db()
     test_section_table_totals_in_pdf()
     print("test_slip_pdf PASS")
+
+
+def test_slip_roll_numbers_match_stickers_when_jobs_interleave():
+    """Client report (J:4173): slip started at 3 and skipped 38 because it
+    printed the factory-wide monthly roll_no; other jobs had taken those
+    numbers. The slip must show the per-product number the sticker shows."""
+    from factory import slip_pdf
+    p = _fresh_db()
+    mine = S.create_job("BAILLEY 1LTR", core_wt=0.7, path=p)
+    other = S.create_job("OTHER PRODUCT", core_wt=0.7, path=p)
+    S.create_reel(other["id"], gross=15.0, path=p)
+    S.create_reel(other["id"], gross=15.0, path=p)
+    for i in range(5):
+        S.create_reel(mine["id"], gross=16.0 + i, path=p)
+        if i == 2:
+            S.create_reel(other["id"], gross=14.0, path=p)
+    labels = [r["roll_label"] for r in slip_pdf.get_slip(mine["id"], p)["reel_rows"]]
+    assert labels == ["1", "2", "3", "4", "5"]
+
+
+def test_every_document_uses_sticker_box_numbers():
+    """Box numbers on the packing slip, dispatch slip, history and stock
+    must equal the box sticker number even when other products pack boxes
+    in between (factory-wide carton counter differs)."""
+    from factory import slip_pdf
+    from factory.db import floor_box_no
+    p = _fresh_db()
+    mine = S.create_job("BAILLEY 1LTR", core_wt=0.7, path=p)
+    other = S.create_job("OTHER PRODUCT", core_wt=0.7, path=p)
+    S.create_reel(other["id"], gross=15.0, path=p)
+    S.pack_next_box(other["id"], 16.0, 1.0, reels_per_box=1, path=p)
+    for i in range(4):
+        S.create_reel(mine["id"], gross=16.0 + i, path=p)
+    boxes = [S.carton_detail(S.pack_next_box(mine["id"], 40.0, 1.0, path=p)["id"], path=p)
+             for _ in range(2)]
+    sticker = sorted(str(b["prod_seq"]) for b in boxes)
+    assert sticker == ["1", "2"]
+    slip = slip_pdf.get_slip(mine["id"], p)
+    assert sorted(b["box_no"] for b in slip["box_rows"]) == sticker
+    assert sorted({r["carton_no"] for r in slip["reel_rows"]}) == sticker
+    assert sorted(floor_box_no(r) for r in S.ready_stock(mine["id"], path=p)) == sticker
+    hist = [h for h in S.production_history(path=p) if h["kind"] == "Box" and h["job_no"] == mine["job_no"]]
+    assert sorted(h["ref_no"] for h in hist) == sticker
+    o = S.create_dispatch_order("CLIENT", mine["id"], required_bundles=2, path=p)
+    for b in boxes:
+        S.scan_into_order(o["id"], b["qr"], path=p)
+    S.complete_dispatch(o["id"], path=p)
+    rows = S.dispatch_slip_data(o["id"], path=p)["rows"]
+    assert sorted(r["carton_no"] for r in rows) == sticker

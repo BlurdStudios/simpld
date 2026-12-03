@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushB
                                QScrollArea, QStackedWidget, QSizePolicy, QTabWidget,
                                QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout)
 from factory import data_access as DA
-from factory.db import bare_carton_no, job_label
+from factory.db import bare_carton_no, floor_box_no, job_label
 from factory.hardware import mock as HW
 from factory.ui.label_preview import CartonLabelDialog, PackingSlipDialog, VerifyDialog
 from factory.ui.styles import style_button
@@ -261,6 +261,7 @@ class StockPage(QWidget):
         if q:
             rows = [r for r in rows if q in r["carton_no"].upper()
                     or q == bare_carton_no(r["carton_no"])
+                    or q == floor_box_no(r)
                     or q in str(r["job_no"]) or q in r["job_name"].upper()
                     or q in str(r.get("job_code") or "").upper()]
         self._rows = rows
@@ -521,7 +522,7 @@ class StockPage(QWidget):
         for r in rows:
             i = self.table.rowCount()
             self.table.insertRow(i)
-            self.table.setItem(i, 0, QTableWidgetItem(bare_carton_no(r["carton_no"])))
+            self.table.setItem(i, 0, QTableWidgetItem(floor_box_no(r)))
             self.table.setItem(i, 1, QTableWidgetItem(job_label(r)))
             self.table.setItem(i, 2, QTableWidgetItem(str(r["bundle_no"])))
             self.table.setItem(i, 3, QTableWidgetItem(

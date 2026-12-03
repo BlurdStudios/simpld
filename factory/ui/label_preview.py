@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QVBoxLayout, QLabel, QPushBut
                                QHBoxLayout, QTextEdit, QMessageBox, QSizePolicy)
 from PySide6.QtGui import QPixmap, QImage
 from PySide6.QtCore import Qt, QObject, QEvent
-from factory.db import COMPANY, fmt_date_ddmmyy, bare_carton_no
+from factory.db import COMPANY, fmt_date_ddmmyy, bare_carton_no, floor_box_no, floor_roll_no
 from factory import data_access as DA
 from factory.hardware import labels as LabelArt
 from factory.ui.styles import style_button
@@ -387,7 +387,7 @@ def carton_label_text(detail: dict) -> str:
 class ReelLabelDialog(QDialog):
     def __init__(self, parent, job: dict, reel: dict, printer):
         super().__init__(parent)
-        ident = str((reel or {}).get("roll_no"))
+        ident = floor_roll_no(reel or {})
         self.setWindowTitle(f"Reel sticker — Roll {ident} (NO QR)")
         self.setMinimumWidth(460)
         lay = QVBoxLayout(self)
@@ -456,14 +456,14 @@ class ReelLabelDialog(QDialog):
         except Exception:
             pass
         from factory.ui.toast import toast
-        toast(self, f"Roll #{self._reel['roll_no']} sticker sent to the printer.")
+        toast(self, f"Roll #{self._reel.get('prod_seq') or self._reel['roll_no']} sticker sent to the printer.")
         self.accept()
 
 
 class CartonLabelDialog(QDialog):
     def __init__(self, parent, detail: dict, printer):
         super().__init__(parent)
-        self.setWindowTitle(f"Box sticker — {bare_carton_no(detail['carton_no'])} (WITH QR)")
+        self.setWindowTitle(f"Box sticker — {floor_box_no(detail)} (WITH QR)")
         self.setMinimumWidth(500)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 16, 16, 16)
@@ -536,7 +536,7 @@ class CartonLabelDialog(QDialog):
         except Exception:
             pass
         from factory.ui.toast import toast
-        toast(self, f"Box {bare_carton_no(self._detail['carton_no'])}"
+        toast(self, f"Box {floor_box_no(self._detail)}"
                     " sticker sent to the printer.")
         self.accept()
 
@@ -627,12 +627,12 @@ class VerifyDialog(QDialog):
         super().__init__(parent)
         d = found["detail"]
         o = found.get("order")
-        self.setWindowTitle(f"Verify — {bare_carton_no(d['carton_no'])} ({d['status']})")
+        self.setWindowTitle(f"Verify — {floor_box_no(d)} ({d['status']})")
         self.setMinimumWidth(460)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 16, 16, 16)
         lay.setSpacing(10)
-        ht = QLabel(f"Box {bare_carton_no(d['carton_no'])} · J:{d['job_no']} {d['job_name']}")
+        ht = QLabel(f"Box {floor_box_no(d)} · J:{d['job_no']} {d['job_name']}")
         ht.setProperty("dialog", "title")
         ht.setWordWrap(True)
         lay.addWidget(ht)
@@ -645,10 +645,10 @@ class VerifyDialog(QDialog):
             lay.addWidget(_badge)
         except Exception:
             pass
-        rolls = ",".join(str(r["roll_no"]) for r in d["reels"])
+        rolls = ",".join(floor_roll_no(r) for r in d["reels"])
         lines = [
             f"Batch: J:{d['job_no']} {d['job_name']} ({d.get('size_mm', '')}mm)",
-            f"Box: {bare_carton_no(d['carton_no'])}  Bundle:{d['bundle_no']}"
+            f"Box: {floor_box_no(d)}  Bundle:{d['bundle_no']}"
             + (f"  Rolls:{rolls}" if d["reels"] else "  (box weight only)"),
             f"Status: {d['status']}",
         ]
@@ -764,7 +764,7 @@ class PackingSlipDialog(QDialog):
                     bare_carton_no(r.get("carton_no")) or "loose"))
             else:
                 self.table.setItem(i, 0, QTableWidgetItem("Box"))
-                self.table.setItem(i, 1, QTableWidgetItem(bare_carton_no(r.get("carton_no", ""))))
+                self.table.setItem(i, 1, QTableWidgetItem(r.get("box_no") or bare_carton_no(r.get("carton_no", ""))))
                 self.table.setItem(i, 2, QTableWidgetItem(f"{r['gross']:.3f}"))
                 self.table.setItem(i, 3, QTableWidgetItem("—"))
                 self.table.setItem(i, 4, QTableWidgetItem("—"))

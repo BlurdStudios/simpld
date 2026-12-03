@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QCombo
                                QAbstractItemView, QSpinBox, QSizePolicy)
 from PySide6.QtCore import Qt
 from factory import data_access as DA
-from factory.db import bare_carton_no
+from factory.db import bare_carton_no, floor_box_no
 from factory.hardware import devices as DEV
 from factory.hardware import status as HWStatus
 from factory.ui.label_preview import ClientLabelDialog
@@ -388,7 +388,7 @@ class DispatchPage(QWidget):
             self.table.setItem(r, 0, QTableWidgetItem(str(box_no)))
             self.table.setItem(r, 1, QTableWidgetItem(
                 str(it.get("job_code") or "")))
-            self.table.setItem(r, 2, QTableWidgetItem(bare_carton_no(it.get("carton_no") or "")))
+            self.table.setItem(r, 2, QTableWidgetItem(floor_box_no(it)))
             self.table.setItem(r, 3, QTableWidgetItem(str(n) if n else ""))
             self.table.setItem(r, 4, QTableWidgetItem(f"{pieces:,}" if pieces else ""))
             self.table.setItem(r, 5, QTableWidgetItem(f"{float(it.get('total_net') or 0):.3f}"))

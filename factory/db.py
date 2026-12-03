@@ -889,6 +889,36 @@ def carton_no_for(period: str, seq: int) -> str:
     return f"C{period_compact(period)}-{int(seq):04d}"
 
 
+def _field(row, key):
+    try:
+        return row[key]
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
+def floor_roll_no(row) -> str:
+    """The roll number the floor sees: the per-product prod_seq printed on
+    the roll sticker. Falls back to roll_no only for legacy rows. Every
+    screen and document must use this so they all agree with the sticker."""
+    for key in ("prod_seq", "roll_no"):
+        v = _field(row, key)
+        try:
+            return str(int(v))
+        except (TypeError, ValueError):
+            continue
+    return ""
+
+
+def floor_box_no(row) -> str:
+    """The box number the floor sees: the per-product prod_seq printed on
+    the box sticker; legacy rows fall back to the bare carton number."""
+    v = _field(row, "prod_seq")
+    try:
+        return str(int(v))
+    except (TypeError, ValueError):
+        return bare_carton_no(_field(row, "carton_no"))
+
+
 def bare_carton_no(carton_no) -> str:
     """Visual box number (the floor's "1"): numeric part of CYYYYMM-NNNN.
 

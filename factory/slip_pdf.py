@@ -17,7 +17,7 @@ local testing without a printer), and renders the on-screen preview images.
 from __future__ import annotations
 import os
 
-from factory.db import get_conn, fmt_date_ddmmyy, bare_carton_no  # noqa: F401  (date fmt kept for parity)
+from factory.db import get_conn, fmt_date_ddmmyy, bare_carton_no, floor_box_no  # noqa: F401  (date fmt kept for parity)
 
 ROWS_PER_PAGE = 40  # historic approx. capacity; paginate() now fits by height.
 
@@ -152,22 +152,18 @@ def page_fits_mm(slip: dict, page_rows: list[dict], is_last: bool) -> bool:
 
 
 def _roll_label(reel: dict, job_no) -> str:
-    """Reel identity for display: just the roll number (single number).
+    """Reel identity for display: the same number the roll sticker shows.
 
-    The user asked for single roll numbers on the slip, not the full qualified
-    code (period / job). Read-only, never renumbers.
+    Stickers print the per-product sequence (prod_seq); the slip must match
+    them. The global monthly roll_no is shared by every job, so showing it
+    made slips start at 2/3 and skip numbers taken by other jobs.
     """
-    try:
-        n = int(reel.get("roll_no"))
-        return str(n)
-    except (TypeError, ValueError):
-        n = reel.get("roll_no")
-    if n is not None and str(n).strip():
-        return str(n).strip()
-    try:
-        return str(int(reel.get("prod_seq")))
-    except (TypeError, ValueError):
-        return str(reel.get("prod_seq") or "")
+    for key in ("prod_seq", "roll_no"):
+        try:
+            return str(int(reel.get(key)))
+        except (TypeError, ValueError):
+            continue
+    return str(reel.get("roll_no") or "").strip()
 
 
 def get_slip(job_id: int, path: str | None = None) -> dict:
@@ -203,13 +199,15 @@ def get_slip(job_id: int, path: str | None = None) -> dict:
         carton_to_rolls: dict[int, list[int]] = {}
         carton_to_labels: dict[int, list[str]] = {}
         for ci in c.execute(
-                "SELECT ci.reel_id, ci.carton_id, ct.carton_no, r.roll_no,"
-                " r.roll_period, r.roll_code"
+                "SELECT ci.reel_id, ci.carton_id, ct.carton_no, ct.prod_seq AS box_seq,"
+                " r.roll_no, r.prod_seq, r.roll_period, r.roll_code"
                 " FROM carton_items ci JOIN cartons ct ON ct.id=ci.carton_id"
                 " JOIN reels r ON r.id=ci.reel_id WHERE ct.job_id=?",
                 (job_id,)).fetchall():
-            reel_to_carton[int(ci["reel_id"])] = ci["carton_no"]
-            carton_to_rolls.setdefault(int(ci["carton_id"]), []).append(int(ci["roll_no"]))
+            reel_to_carton[int(ci["reel_id"])] = (
+                str(ci["box_seq"]) if ci["box_seq"] is not None else ci["carton_no"])
+            carton_to_rolls.setdefault(int(ci["carton_id"]), []).append(
+                int(ci["prod_seq"] if ci["prod_seq"] is not None else ci["roll_no"]))
             carton_to_labels.setdefault(int(ci["carton_id"]), []).append(
                 _roll_label(dict(ci), job["job_no"]))
         for v in carton_to_rolls.values():
@@ -256,6 +254,7 @@ def get_slip(job_id: int, path: str | None = None) -> dict:
         row = {
             "kind": "Box",
             "carton_no": ct["carton_no"],
+            "box_no": floor_box_no(ct),
             "bundle_no": int(ct["bundle_no"]),
             "box_period": (ct.get("box_period") or ""),
             "job_no": job["job_no"],
@@ -544,7 +543,7 @@ def paint_page(p, area, dpi: int, slip: dict, page_rows: list[dict],
                      f"{r['core']:.2f}", f"{r['net']:.3f}", str(in_box)]
         else:
             bare_rolls = str(r.get("rolls") or "").replace(",", ", ").strip()
-            cells = [code, bare_carton_no(r.get("carton_no", "")), str(r.get("bundle_no", "")),
+            cells = [code, r.get("box_no") or bare_carton_no(r.get("carton_no", "")), str(r.get("bundle_no", "")),
                      f"{r['gross']:.3f}",
                      "legacy" if r.get("linked") else "indep.",
                      bare_rolls if r.get("linked") else "weighed box"]
@@ -778,7 +777,7 @@ def day_report_to_csv_rows(report: dict) -> list[list[str]]:
         rows.append([
             "Box",
             f"J:{b.get('job_no', '')}",
-            bare_carton_no(b.get("carton_no", "")),
+            b.get("box_no") or bare_carton_no(b.get("carton_no", "")),
             f"{float(b.get('gross', 0.0) or 0.0):.3f}",
             "—",
             "—",
@@ -946,7 +945,7 @@ def _paint_day_report_page(p, area, dpi: int, report: dict,
                      f"J:{r.get('job_no', '')} {in_box}"]
         else:
             refs = r.get("roll_refs") or r.get("rolls") or ""
-            cells = [bare_carton_no(r.get("carton_no", "")),
+            cells = [r.get("box_no") or bare_carton_no(r.get("carton_no", "")),
                      str(r.get("bundle_no", "")),
                      f"{float(r.get('gross', 0.0) or 0.0):.3f}",
                      "legacy" if r.get("linked") else "indep.",

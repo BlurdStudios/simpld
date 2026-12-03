@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QCombo
                                QStackedWidget)
 from PySide6.QtCore import Qt
 from factory import data_access as DA
-from factory.db import bare_carton_no, job_label
+from factory.db import bare_carton_no, floor_box_no, job_label
 from factory.hardware import mock as HW
 from factory.hardware import devices as DEV
 from factory.hardware import labels as LabelArt
@@ -1486,13 +1486,13 @@ class PackagingPage(QWidget, NewJobDialogMixin):
         try:
             DEV.require_printer()
         except RuntimeError as e:
-            self.say(f"Roll {reel['roll_no']} saved ({reel['net']:.3f} Kg)."
+            self.say(f"Roll {reel.get('prod_seq') or reel['roll_no']} saved ({reel['net']:.3f} Kg)."
                      f" {e} Label stays pending.", ok=True)
             self.gross.setValue(0)
             self._refresh_after_change()
             return
         job = self.current_job()
-        self.say(f"Roll {reel['roll_no']} saved ({reel['net']:.3f} Kg).", ok=True)
+        self.say(f"Roll {reel.get('prod_seq') or reel['roll_no']} saved ({reel['net']:.3f} Kg).", ok=True)
         self._refresh_after_change()
         ReelLabelDialog(self, job, reel, HW.printer).exec()
         self.refresh_history()
@@ -1528,14 +1528,14 @@ class PackagingPage(QWidget, NewJobDialogMixin):
         try:
             DEV.require_printer()
         except RuntimeError as e:
-            self.say(f"Box {bare_carton_no(ct['carton_no'])} packed"
+            self.say(f"Box {ct.get('prod_seq') or bare_carton_no(ct['carton_no'])} packed"
                      f" ({int(ct['num_reels'])} reels). {e}"
                      " Sticker stays pending — select the box and use"
                      " 'Reprint label'.", ok=True)
             self.gross.setValue(0)
             self._refresh_after_change()
             return
-        self.say(f"Box {bare_carton_no(ct['carton_no'])} packed ({int(ct['num_reels'])} reels).",
+        self.say(f"Box {ct.get('prod_seq') or bare_carton_no(ct['carton_no'])} packed ({int(ct['num_reels'])} reels).",
                  ok=True)
         self.gross.setValue(0)
         self._refresh_after_change()
@@ -1758,7 +1758,7 @@ class PackagingPage(QWidget, NewJobDialogMixin):
         from PySide6.QtWidgets import QMessageBox
         ans = QMessageBox.question(
             self, "Delete box",
-            f"Delete box {bare_carton_no(bx['carton_no'])}"
+            f"Delete box {floor_box_no(bx)}"
             f" ({int(bx.get('num_reels') or 0)} reels)?\n"
             "The linked reels go back to loose; the number is never reused.")
         if ans != QMessageBox.StandardButton.Yes:
@@ -1770,7 +1770,7 @@ class PackagingPage(QWidget, NewJobDialogMixin):
         except Exception as e:
             return self.say(f"Connection issue: {self._backend_error(e)}"
                             " Refresh before retrying.", ok=False)
-        self.say(f"Box {bare_carton_no(bx['carton_no'])} deleted — reels back to loose.", ok=True)
+        self.say(f"Box {floor_box_no(bx)} deleted — reels back to loose.", ok=True)
         self.refresh_history()
 
     def history_reweigh(self):

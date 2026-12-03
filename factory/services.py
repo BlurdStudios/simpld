@@ -10,7 +10,7 @@ import json
 import math
 import sqlite3
 from datetime import datetime
-from .db import (get_conn, now_iso, today_iso, current_period, roll_code_for,
+from .db import (floor_box_no, floor_roll_no, get_conn, now_iso, today_iso, current_period, roll_code_for,
                  carton_no_for, bare_carton_no, full_roll_label, _alloc_job_no,
                  _alloc_order_seq)
 from . import auth as _auth
@@ -885,9 +885,9 @@ def pending_box_stickers(job_id: int | None = None, path: str | None = None) -> 
             d["box_wt"] = round(float(d.get("box_wt") or 0), 3)
             d["pieces"] = int(d.get("num_reels") or 0)
             rr = c.execute(
-                "SELECT r.roll_no FROM reels r JOIN carton_items ci ON ci.reel_id=r.id"
+                "SELECT r.roll_no, r.prod_seq FROM reels r JOIN carton_items ci ON ci.reel_id=r.id"
                 " WHERE ci.carton_id=? ORDER BY r.id", (d["id"],)).fetchall()
-            d["rolls"] = [x["roll_no"] for x in rr]
+            d["rolls"] = [int(floor_roll_no(x)) for x in rr]
             out.append(d)
         return out
     finally:
@@ -1116,10 +1116,12 @@ def production_history(path: str | None = None) -> list[dict]:
         # this SQLite build ("2nd ORDER BY term does not match any column"),
         # so keep the compound select nameless inside and sort outside.
         rows = c.execute("""
-            SELECT kind, id, reference, job_no, job_name, job_code, net_weight, shift,
+            SELECT kind, id, reference, ref_no, box_no, job_no, job_name, job_code, net_weight, shift,
                    status, box, recorded_at, roll_period, roll_code, box_period,
                    print_status, print_count, full_ref FROM (
                 SELECT 'Reel' AS kind, r.id AS id, r.roll_no AS reference,
+                       CAST(COALESCE(r.prod_seq, r.roll_no) AS TEXT) AS ref_no,
+                       COALESCE(CAST(ct.prod_seq AS TEXT), ct.carton_no, '') AS box_no,
                        j.job_no AS job_no, j.job_name AS job_name,
                        j.job_code AS job_code,
                        r.net AS net_weight, r.shift AS shift,
@@ -1136,6 +1138,8 @@ def production_history(path: str | None = None) -> list[dict]:
                 LEFT JOIN cartons ct ON ct.id = ci.carton_id
                 UNION ALL
                 SELECT 'Box' AS kind, ct.id AS id, ct.carton_no AS reference,
+                       COALESCE(CAST(ct.prod_seq AS TEXT), ct.carton_no) AS ref_no,
+                       COALESCE(CAST(ct.prod_seq AS TEXT), ct.carton_no) AS box_no,
                        j.job_no AS job_no, j.job_name AS job_name,
                        j.job_code AS job_code,
                        ct.total_net AS net_weight, ct.shift AS shift,
@@ -1941,7 +1945,7 @@ def _dispatch_slip_rows(c: sqlite3.Connection, order_id: int,
             bno = 0
         rows.append({
             "box_no": int(box_no),
-            "carton_no": bare_carton_no(it["carton_no"]),
+            "carton_no": floor_box_no(it),
             "job_code": code,
             "box_job_no": bno,
             "num_reels": n_reels,
@@ -2859,23 +2863,23 @@ def day_report(day: str | None = None, path: str | None = None) -> dict:
         # alone (labels are month-qualified). No membership is inferred.
         reel_to_carton: dict[int, str] = {}
         for ci in c.execute(
-                "SELECT ci.reel_id, ct.carton_no"
+                "SELECT ci.reel_id, ct.carton_no, ct.prod_seq"
                 " FROM carton_items ci JOIN cartons ct ON ct.id=ci.carton_id"
                 " JOIN reels r ON r.id=ci.reel_id"
                 " WHERE date(r.created_at)=?", (day,)).fetchall():
-            reel_to_carton[int(ci["reel_id"])] = ci["carton_no"]
+            reel_to_carton[int(ci["reel_id"])] = floor_box_no(ci)
 
         carton_to_rolls: dict[int, list[int]] = {}
         carton_to_labels: dict[int, list[str]] = {}
         for ci in c.execute(
-                "SELECT ci.carton_id, r.roll_no, r.roll_period, r.roll_code,"
+                "SELECT ci.carton_id, r.roll_no, r.prod_seq, r.roll_period, r.roll_code,"
                 " j.job_no AS job_no"
                 " FROM carton_items ci JOIN cartons ct ON ct.id=ci.carton_id"
                 " JOIN reels r ON r.id=ci.reel_id"
                 " JOIN jobs j ON j.id=ct.job_id"
                 " WHERE date(ct.packed_at)=? ORDER BY ci.carton_id, r.id",
                 (day,)).fetchall():
-            carton_to_rolls.setdefault(int(ci["carton_id"]), []).append(int(ci["roll_no"]))
+            carton_to_rolls.setdefault(int(ci["carton_id"]), []).append(int(floor_roll_no(ci)))
             carton_to_labels.setdefault(int(ci["carton_id"]), []).append(
                 _roll_label(dict(ci), ci["job_no"]))
         for v in carton_to_rolls.values():
@@ -2910,6 +2914,7 @@ def day_report(day: str | None = None, path: str | None = None) -> dict:
         box_rows.append({
             "kind": "Box",
             "carton_no": ct["carton_no"],
+            "box_no": floor_box_no(ct),
             "bundle_no": int(ct["bundle_no"]),
             "box_period": (ct.get("box_period") or ""),
             "num_reels": int(ct.get("num_reels") or 0),
